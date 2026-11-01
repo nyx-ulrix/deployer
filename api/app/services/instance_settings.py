@@ -29,6 +29,10 @@ SECRET_KEYS = {
     "device_hosted_credentials",
     # docs/MONITORING.md: alert webhook (Slack/Discord-style URLs carry a token in the path).
     "alert_webhook_url",
+    # docs/DEPLOYMENTS.md "GitHub App": the App's id, private key and webhook secret, and the single-use
+    # state of its manifest flow.
+    "github_app",
+    "github_app_manifest_state",
 }
 KNOWN_KEYS = {
     "public_url",

@@ -92,7 +92,7 @@ def b64(text: str) -> dict:
 def test_connect_stores_encrypted_token_and_never_signs_in(client, owner, owner_headers, providers, login, db):
     login(owner.email)  # the browser's refresh cookie: the signed-in user who starts the flow
     status = client.get("/v1/integrations/github", headers=owner_headers).json()
-    assert status == {"connected": False, "login": None, "scopes": [], "configured": True}
+    assert status == {"connected": False, "login": None, "scopes": [], "configured": True, "app": False}
 
     resp = client.post("/v1/integrations/github/connect", headers=owner_headers)
     assert resp.status_code == 200 and oauth.BROWSER_COOKIE in resp.cookies
@@ -117,6 +117,7 @@ def test_connect_stores_encrypted_token_and_never_signs_in(client, owner, owner_
         "login": "octo",
         "scopes": ["repo", "admin:repo_hook", "read:user", "workflow"],
         "configured": True,
+        "app": False,
     }
     assert "provider-token" not in status.text
     # The state can't be replayed.

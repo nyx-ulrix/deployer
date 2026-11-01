@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.crypto import decrypt_secret, encrypt_secret
 from app.errors import ApiError, conflict
-from app.models import App, GitHubConnection
+from app.models import App, GitHubConnection, User
 from app.services import repo_detect
 from app.services.instance_settings import oauth_app
 
@@ -218,12 +218,28 @@ def detect_draft(db: Session, user_id: str, repo_url: str, branch: str | None) -
             "Only GitHub repositories can be inspected; choose a preset and fill in the commands yourself."
         ]
         return {**draft, "repo_url": repo_url, "private": None}
-    conn = get_connection(db, user_id)
-    token = token_of(conn) if conn else None
+    from app.services import github_app  # it imports this module
+
+    user = db.get(User, user_id)
+    app_cfg = github_app.config(db) if user is not None and user.is_instance_owner else None
+    token = github_app.repo_token(db, repo_url) if app_cfg else None
+    if token is None:
+        conn = get_connection(db, user_id)
+        token = token_of(conn) if conn else None
     try:
         info, ref, paths, files = _read_repo(parsed[0], parsed[1], branch, token)
     except GitHubError as exc:
         raise ApiError(502, "github_error", exc.message) from exc
+    except ApiError as exc:
+        if exc.code == "repo_not_accessible" and app_cfg:  # private: offer to let the App read it
+            url = github_app.install_url(app_cfg)
+            raise ApiError(
+                422,
+                "repo_not_accessible",
+                f"Repository not found, or Deployer's GitHub App can't read it yet. Allow it here: {url}",
+                {"install_url": url},
+            ) from exc
+        raise
     draft = repo_detect.detect(files, paths, name=str(info.get("name") or parsed[1]), branch=ref)
     url = info.get("html_url") or f"https://github.com/{parsed[0]}/{parsed[1]}"
     return {**draft, "repo_url": url, "private": bool(info.get("private"))}

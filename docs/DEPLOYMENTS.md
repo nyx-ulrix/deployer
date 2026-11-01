@@ -221,6 +221,49 @@ Migration `0009_github_connections`: `github_connections (id, user_id unique FK 
 github_login, github_user_id, token_encrypted, scopes, created_at, updated_at)`, plus
 `apps.github_connection_user_id` (FK users, SET NULL) and `apps.github_hook_id`.
 
+## GitHub App (private repositories, no stored token)
+
+An alternative to the per-user connection above, set up once by the instance owner in Account settings →
+**GitHub App** (`services/github_app.py`, `routers/github_app.py`). GitHub has no API that creates
+fine-grained personal access tokens; a GitHub App gives the same narrow, short-lived access without one.
+
+1. **Create** (manifest flow). `POST /v1/instance/github-app/manifest` (owner; needs an `https://` public
+   URL) returns `{post_url, manifest}`; the dashboard posts `manifest` as a form to
+   `https://github.com/settings/apps/new?state=<state>`. The manifest asks for `contents: read` and
+   `metadata: read`, the `push` event, webhook `<public_url>/v1/hooks/github-app`, redirect
+   `<public_url>/v1/integrations/github-app/created` and setup URL `/settings/account?github_app=installed`;
+   the App is private. The state is single use, tied to the owner and expires after an hour (setting
+   `github_app_manifest_state`).
+2. **Store.** GitHub redirects to `GET /v1/integrations/github-app/created?code=&state=`; Deployer trades
+   the code at `POST /app-manifests/{code}/conversions` and stores the App's id, slug, private key, client
+   secret and webhook secret encrypted in the `github_app` instance setting, then redirects straight to the
+   App's install page (`?github_app_error=<code>` back in Account settings on failure).
+3. **Install.** The owner picks all or selected repositories on GitHub and comes back to Account settings.
+   `GET /v1/instance/github-app` (owner) → `{configured, name, slug, html_url, install_url,
+   installations: [{id, account, repository_selection, suspended}], error}`; `DELETE /v1/instance/github-app`
+   forgets the App (delete it on GitHub too).
+
+Using it, with nothing stored but the App's key:
+
+- **Clones.** `clone_token` tries, in order: the app's own `repo_token`; for a GitHub URL, a one-hour
+  installation token (`GET /repos/{owner}/{repo}/installation`, then
+  `POST /app/installations/{id}/access_tokens` with `repositories: [repo]` and `permissions: {contents: read}`,
+  signed with a 9-minute RS256 JWT of the App); then the creator's GitHub connection. The token is
+  redacted from the deploy log like any other.
+- **Private repositories are found by themselves.** `POST .../apps/detect` reads the repository with an
+  App token when the App is installed there, so `private` is reported without a connection; when it can't
+  read it, the 422 `repo_not_accessible` carries `details.install_url`. `GET /v1/integrations/github`
+  reports `app: true`, and `GET /v1/integrations/github/repos` lists the App's repositories (every
+  installation, up to 500 each) when the owner has no working connection.
+- **Pushes.** One App webhook, `POST /v1/hooks/github-app` (HMAC with the App's webhook secret), deploys
+  every app whose `repo_url` is that repository and whose branch was pushed. A push that already started a
+  deployment of the same commit in the last 10 minutes (say through the repo's own webhook too) starts
+  nothing new (`handle_push`). `ping` and installation events are acknowledged and ignored.
+- **Who can use it.** The App reads the owner's repositories, so only apps in projects the instance owner
+  owns get its tokens or its pushes, and only the owner sees its repositories; other users keep using their
+  own connection or a `repo_token`. Anyone who can create apps in the owner's projects can deploy any
+  repository the App is installed on: install it only where that is fine.
+
 ## Presets
 
 | `preset` | Build | Run | Port |

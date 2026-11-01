@@ -187,6 +187,7 @@ function RepoStep({
   const [url, setUrl] = useState("");
   const rejected = status.data?.rejected === true;
   const connected = (status.data?.connected ?? false) && !rejected;
+  const viaApp = status.data?.app === true; // the GitHub App lists and clones the repositories
   const paste = (e: FormEvent) => {
     e.preventDefault();
     if (url.trim()) onPick(url.trim(), connected && /^https:\/\/github\.com\//i.test(url.trim()));
@@ -198,8 +199,12 @@ function RepoStep({
         <div className="flex justify-center py-6">
           <Spinner className="size-5" />
         </div>
-      ) : connected ? (
-        <RepoList login={status.data?.login ?? ""} busy={busy} onPick={(r) => onPick(r.html_url, true)} />
+      ) : connected || viaApp ? (
+        <RepoList
+          login={connected ? (status.data?.login ?? "") : "through the GitHub App"}
+          busy={busy}
+          onPick={(r) => onPick(r.html_url, connected)}
+        />
       ) : status.data?.configured ? (
         <div className="rounded-xl border border-border bg-surface-2 p-4">
           <p className="flex items-center gap-2 font-medium">

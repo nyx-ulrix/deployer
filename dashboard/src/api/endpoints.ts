@@ -53,6 +53,7 @@ import type {
   GitHubDispatch,
   GitHubRepo,
   GitHubRun,
+  GitHubAppStatus,
   GitHubStatus,
   EnrollStatus,
   InstanceAlert,
@@ -1080,6 +1081,13 @@ export const api = {
       }),
   },
 
+  // DEPLOYMENTS.md "GitHub App": the instance's own App (owner only).
+  githubApp: {
+    status: () => client.get<GitHubAppStatus>("/instance/github-app"),
+    manifest: () => client.post<{ post_url: string; manifest: string }>("/instance/github-app/manifest"),
+    forget: () => client.del<{ ok: true; message: string }>("/instance/github-app"),
+  },
+
   // COHOSTING.md: live copies of managed databases on members' own PCs, sync conflicts, per-key history.
   cohosting: {
     setMemberCohost: (pid: string, userId: string, canCohost: boolean) =>
@@ -1225,6 +1233,7 @@ export const qk = {
   githubRuns: (id: string, appId: string) =>
     ["projects", id, "apps", appId, "github-runs"] as const,
   github: ["integrations", "github"] as const,
+  githubApp: ["instance", "github-app"] as const,
   cloudConnections: ["instance", "cloud"] as const,
   cloudRequirements: ["instance", "cloud", "requirements"] as const,
   projectCloudConnections: (id: string) =>
