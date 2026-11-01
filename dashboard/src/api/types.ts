@@ -1605,7 +1605,28 @@ export type GitHubStatus = {
   configured: boolean;
   /** Asked for with ?check=1: GitHub refuses the saved token (null when GitHub can't be reached). */
   rejected?: boolean | null;
+  /** The instance's GitHub App can list and clone repositories for this user (instance owner only). */
+  app?: boolean;
 };
+
+export type GitHubAppInstallation = {
+  id: number;
+  account: string | null;
+  repository_selection: "all" | "selected" | null;
+  suspended: boolean;
+};
+
+export type GitHubAppStatus =
+  | { configured: false }
+  | {
+      configured: true;
+      name: string | null;
+      slug: string | null;
+      html_url: string | null;
+      install_url: string;
+      installations: GitHubAppInstallation[];
+      error: string | null;
+    };
 
 export type GitHubRepo = {
   full_name: string;

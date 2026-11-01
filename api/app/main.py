@@ -25,6 +25,7 @@ from app.routers import (
     data_sources,
     device_local,
     devices,
+    github_app,
     health,
     instance,
     integrations,
@@ -152,6 +153,7 @@ def create_app() -> FastAPI:
         cloud,
         cohosting,
         integrations,
+        github_app,
         mcp,
         monitoring,
     ):

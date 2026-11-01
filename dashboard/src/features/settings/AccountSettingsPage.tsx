@@ -17,6 +17,7 @@ import { cn } from "../../lib/cn";
 import { QUERY_CONSOLE_MODES, useQueryConsoleMode, type QueryConsoleMode } from "../../lib/consoleMode";
 import { MIN_PASSWORD } from "../../lib/constants";
 import { formatDate } from "../../lib/format";
+import { GitHubAppCard } from "../deploys/GitHubAppCard";
 import { GitHubAccountCard } from "../deploys/GitHubConnect";
 import { CliTokensCard } from "./CliTokensCard";
 import { oauthErrorMessage, PROVIDER_LABELS } from "../../lib/oauthErrors";
@@ -53,6 +54,7 @@ export function AccountSettingsPage() {
         <PasswordCard user={user} />
         <LinkedAccountsCard user={user} />
         <GitHubAccountCard />
+        <GitHubAppCard />
         <CliTokensCard />
       </div>
     </div>

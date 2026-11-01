@@ -26,7 +26,7 @@ import shutil
 import tempfile
 import time
 import unicodedata
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -40,7 +40,7 @@ from app.errors import ApiError, conflict, not_found
 from app.models import ApiKey, App, CloudConnection, DataSource, Deployment, Domain, Job, User, utcnow
 from app.redis_client import get_redis
 from app.serializers import iso
-from app.services import cloud, cloud_secrets, github, github_actions, jobs
+from app.services import cloud, cloud_secrets, github, github_actions, github_app, jobs
 from app.services.app_runner import DockerCli, DockerError, cancel_check, get_docker
 from app.services.connections import (
     RDS_CA_URL,
@@ -70,6 +70,7 @@ FINAL_STATUSES = ("live", "failed", "cancelled", "superseded")
 LOGS_KEEP = 500
 LOGS_POLL_S = 10
 WEBHOOK_LIMIT, WEBHOOK_WINDOW_S = 6, 60
+PUSH_DEDUPE_MIN = 10
 PLACEHOLDER_FILE = "_empty.caddy"
 # Caddy files of apps a co-host device runs for its main Deployer (services/device_apps.py): this
 # installation's own cleanup leaves them alone.
@@ -138,11 +139,17 @@ def repo_token(app: App) -> str | None:
 
 
 def clone_token(db: Session, app: App) -> str | None:
-    """The token git clones with: the app's own token, else (GitHub URLs only) the GitHub connection
-    of the user who created it (docs/DEPLOYMENTS.md "Connect a Git repository")."""
+    """The token git clones with: the app's own token, else (GitHub URLs only) a one-hour token of the
+    instance's GitHub App when it is installed on the repository (docs/DEPLOYMENTS.md "GitHub App"), else
+    the GitHub connection of the user who created it ("Connect a Git repository")."""
     if app.repo_token_encrypted:
         return repo_token(app)
-    if not app.github_connection_user_id or github.parse_repo(app.repo_url) is None:
+    if github.parse_repo(app.repo_url) is None:
+        return None
+    if github_app.configured(db) and github_app.usable_for(db, app):
+        if token := github_app.repo_token(db, app.repo_url):
+            return token
+    if not app.github_connection_user_id:
         return None
     conn = github.get_connection(db, app.github_connection_user_id)
     if conn is None:
@@ -450,6 +457,15 @@ def handle_push(db: Session, app: App, payload: dict) -> tuple[Deployment | None
         return None, None
     sha = str(payload.get("after") or "").lower()
     sha = sha if re.fullmatch(r"[0-9a-f]{40}", sha) else None  # it reaches `git fetch` argv: hex only
+    if sha and db.scalar(  # the same push through the repo's webhook and the GitHub App's
+        select(Deployment.id).where(
+            Deployment.app_id == app.id,
+            Deployment.commit_sha == sha,
+            Deployment.status != "failed",
+            Deployment.created_at >= utcnow() - timedelta(minutes=PUSH_DEDUPE_MIN),
+        )
+    ):
+        return None, None
     head = payload.get("head_commit") or {}
     message = str(head.get("message") or "").splitlines()[0][:200] if head.get("message") else None
     waiting = db.scalar(

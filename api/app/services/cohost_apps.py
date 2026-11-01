@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 from app.errors import ApiError, conflict
 from app.models import App, AppReplica, DataSource, Deployment, Device, Project, ProjectMember, SourceReplica, utcnow
 from app.serializers import iso
-from app.services import app_runner, deployments, device_rpc, devices, jobs
+from app.services import app_runner, deployments, device_rpc, devices, github_app, jobs
 from app.services.cohosting import member_can_cohost
 from app.services.connections import device_removed, load_config
 from app.services.device_apps import fingerprint
@@ -224,7 +224,7 @@ def device_env(db: Session, app: App) -> dict[str, str]:
 
 def deploy_params(db: Session, app: App, dep: Deployment, job_id: str) -> tuple[dict, str | None]:
     """(`apps.deploy` params, repo token or None). The token is sent only with `cohost_share_repo_access`."""
-    needs_token = bool(app.repo_token_encrypted or app.github_connection_user_id)
+    needs_token = bool(app.repo_token_encrypted or app.github_connection_user_id or github_app.configured(db))
     token = deployments.clone_token(db, app) if needs_token and app.cohost_share_repo_access else None
     hostnames = [d.hostname for d in deployments.app_domains(db, app.id) if d.status == "active"]
     params = {

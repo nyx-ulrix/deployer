@@ -5,7 +5,8 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request, Response
 
 from app.deps import CurrentUser, DbSession
-from app.services import audit, github, oauth
+from app.errors import ApiError
+from app.services import audit, github, github_app, oauth
 
 router = APIRouter(tags=["integrations"])
 
@@ -13,6 +14,7 @@ router = APIRouter(tags=["integrations"])
 @router.get("/integrations/github")
 def github_status(user: CurrentUser, db: DbSession, check: bool = False) -> dict:
     out = github.status_out(db, user.id)
+    out["app"] = user.is_instance_owner and github_app.configured(db)  # repositories through the GitHub App
     if check:  # one call to GitHub: is the saved token still accepted?
         conn = github.get_connection(db, user.id)
         out["rejected"] = github.token_rejected(github.token_of(conn)) if conn else False
@@ -47,4 +49,14 @@ def github_repos(
     q: Annotated[str, Query(max_length=100)] = "",
     page: Annotated[int, Query(ge=1, le=50)] = 1,
 ) -> list[dict]:
-    return github.list_repos(github.require_token(db, user.id), q, page)
+    # docs/DEPLOYMENTS.md "GitHub App": the App's repositories when the owner has no working connection.
+    app_repos = user.is_instance_owner and github_app.configured(db)
+    conn = github.get_connection(db, user.id)
+    if conn is None and app_repos:
+        return github_app.list_repos(db, q) if page == 1 else []
+    try:
+        return github.list_repos(github.require_token(db, user.id), q, page)
+    except ApiError as exc:
+        if exc.code == "github_not_connected" and app_repos:
+            return github_app.list_repos(db, q) if page == 1 else []
+        raise
