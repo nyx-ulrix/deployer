@@ -126,3 +126,26 @@ def test_manifest_shapes_seen_in_the_wild():
     d = repo_detect._from_manifest(entry, {}, "site", "main", [])
     assert d["output_dir"] == "dist" and d["env_keys"] == ["VITE_SUPABASE_URL"] and d["byo_keys"] == []
     assert any("AI keys" in w for w in d["warnings"])
+
+
+def test_app_memory_and_dockerfile_path(db, project, tmp_path, monkeypatch):
+    from app.services import deployments as d
+
+    app = make_app(db, project, "mem", preset="dockerfile")
+    assert d.app_memory(app) is None
+    for value, want in (("768m", "768m"), ("2g", "1024m"), ("10m", None), ("lots", None)):
+        monkeypatch.setattr(d, "env_of", lambda _a, v=value: {"DEPLOYER_MEMORY": v})
+        assert d.app_memory(app) == want, value
+    checkout = tmp_path / "repo"
+    (checkout / "deploy").mkdir(parents=True)
+    (checkout / "deploy" / "all.Dockerfile").write_text("FROM scratch\n")
+    built = []
+
+    class Cli:
+        def build(self, context, dockerfile, tag, on_line=None):
+            built.append(dockerfile)
+
+    d.build_image(Cli(), str(tmp_path), str(checkout), ".", None, "t", print, "deploy/all.Dockerfile")
+    assert built[0].endswith("all.Dockerfile")
+    with pytest.raises(jobs.JobError):
+        d.build_image(Cli(), str(tmp_path), str(checkout), ".", None, "t", print, "../../etc/passwd")

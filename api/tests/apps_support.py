@@ -79,9 +79,9 @@ class FakeDockerCli(DockerCli):
         self.passwords = [*getattr(self, "passwords", []), password]
         self.images.discard(local_tag)
 
-    def run_container(self, name, image, *, labels, env):
+    def run_container(self, name, image, *, labels, env, memory=None):
         self._step("run", name, image)
-        self.containers[name] = {"image": image, "labels": labels, "env": env}
+        self.containers[name] = {"image": image, "labels": labels, "env": env, "memory": memory}
 
     def network_connect(self, network, container):
         self._step("connect", network, container)

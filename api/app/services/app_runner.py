@@ -227,7 +227,9 @@ class DockerCli:
             self._run(["docker", "logout", registry], env=env, check=False)
             self._run(["docker", "rmi", "-f", remote, local_tag], env=env, check=False)
 
-    def run_container(self, name: str, image: str, *, labels: dict[str, str], env: dict[str, str]) -> None:
+    def run_container(
+        self, name: str, image: str, *, labels: dict[str, str], env: dict[str, str], memory: str | None = None
+    ) -> None:
         """Starts a detached app container. Env values are passed through the process environment
         (`-e KEY` without a value) so they never appear in argv; `reserved_env` names are dropped."""
         s = get_settings()
@@ -245,7 +247,7 @@ class DockerCli:
             "--restart",
             "unless-stopped",
             "--memory",
-            s.app_mem_limit,
+            memory or s.app_mem_limit,
             "--cpus",
             "1",
             "--pids-limit",

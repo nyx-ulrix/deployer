@@ -839,8 +839,30 @@ def _checkout(ctx: jobs.JobContext, cli: DockerCli, app: App, dep: Deployment, w
     return checkout
 
 
+def _mib(text: str) -> int | None:
+    m = re.fullmatch(r"(\d{1,5})([mg])", text.strip().lower())
+    return int(m.group(1)) * (1024 if m.group(2) == "g" else 1) if m else None
+
+
+def app_memory(app: App) -> str | None:
+    """The app's own memory limit (`DEPLOYER_MEMORY`, e.g. `768m`, at least 64m), capped at `app_mem_max`;
+    None: the default `app_mem_limit`."""
+    size = _mib(env_of(app).get("DEPLOYER_MEMORY", ""))
+    if not size or size < 64:
+        return None
+    ceiling = _mib(get_settings().app_mem_max) or size
+    return f"{min(size, ceiling)}m"
+
+
 def build_image(
-    cli: DockerCli, workdir: str, checkout: str, root_dir: str | None, generated: str | None, tag: str, on_line
+    cli: DockerCli,
+    workdir: str,
+    checkout: str,
+    root_dir: str | None,
+    generated: str | None,
+    tag: str,
+    on_line,
+    dockerfile_path: str | None = None,
 ) -> None:
     """`docker build` of `root_dir` inside a checkout with a generated recipe (None: the repository's own
     Dockerfile). Shared by the deploy job and co-host devices (services/device_apps.py)."""
@@ -857,9 +879,10 @@ def build_image(
     if not os.path.isdir(context):
         raise jobs.JobError(f"root_dir '{root_dir}' does not exist in the repository")
     if generated is None:
-        dockerfile = os.path.join(context, "Dockerfile")
+        # `DEPLOYER_DOCKERFILE`: another Dockerfile in the repository (relative to its root).
+        dockerfile = os.path.join(checkout, dockerfile_path) if dockerfile_path else os.path.join(context, "Dockerfile")
         if not os.path.isfile(dockerfile):
-            raise jobs.JobError(f"No Dockerfile in '{root_dir}'")
+            raise jobs.JobError(f"No Dockerfile at '{dockerfile_path or root_dir}'")
         if not inside(os.path.realpath(dockerfile)):
             raise jobs.JobError("The Dockerfile must stay inside the repository")
     else:
@@ -877,7 +900,8 @@ def _build(
 ) -> str:
     tag = image_tag(app.id, dep.id)
     log_.step("Building")
-    build_image(cli, workdir, checkout, app.root_dir, generate_dockerfile(app), tag, log_.write)
+    dockerfile_path = env_of(app).get("DEPLOYER_DOCKERFILE", "").strip() or None
+    build_image(cli, workdir, checkout, app.root_dir, generate_dockerfile(app), tag, log_.write, dockerfile_path)
     _update(ctx.session_factory, dep.id, image_tag=tag)
     return tag
 
@@ -1050,7 +1074,13 @@ def _job_deploy(ctx: jobs.JobContext) -> dict:
             if db_env:
                 log_.write("Database variables: " + ", ".join(sorted(db_env)))
             cli.remove_container(name)  # a stale container of the same name from an interrupted run
-            cli.run_container(name, tag, labels={"deployer.app": app.id, "deployer.deployment": dep.id}, env=env)
+            cli.run_container(
+                name,
+                tag,
+                labels={"deployer.app": app.id, "deployer.deployment": dep.id},
+                env=env,
+                memory=app_memory(app),
+            )
             new_container = name
             if app.database_access:
                 cli.network_connect(get_settings().app_db_network, name)
