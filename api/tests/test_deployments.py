@@ -440,6 +440,7 @@ def test_generate_dockerfile_presets(db, project):
     static = make_app(db, project, "s", preset="static")
     text = deployments.generate_dockerfile(static)
     assert "FROM nginx:1.27-alpine" in text and "try_files $uri $uri/ /index.html" in text
+    assert "try_files $uri $uri/ /$1/index.html /index.html" in text
     assert "for d in dist build out public ." in text
     static.output_dir, static.build_command = "www", "make site"
     assert 'cp -r "www"/. /out/' in deployments.generate_dockerfile(
