@@ -72,6 +72,7 @@ class Settings(BaseSettings):
     app_network: str = "deployer_apps"  # only caddy and the worker share it (A-019)
     app_db_network: str = "deployer_appdb"  # apps with database access: only the databases are on it (A-019)
     app_mem_limit: str = "512m"
+    app_mem_max: str = "1g"  # ceiling for an app's own DEPLOYER_MEMORY
     # docs/DEPLOYMENTS.md "On-demand apps": server apps start on a visit and stop when idle.
     ondemand_enabled: bool = True
     ondemand_max_running: int = 5

@@ -103,6 +103,12 @@ worker "on-demand" loop ─ pops the start queue → `docker start` (cap checked
 Co-hosted apps and cloud targets are never on demand. Keep each app small: `APP_MEM_LIMIT` (default
 512m) caps every container, so the cap bounds the worst case at `ONDEMAND_MAX_RUNNING × APP_MEM_LIMIT`.
 
+An app that needs more (or less) can set its own limit with the app variable `DEPLOYER_MEMORY`
+(e.g. `768m`; at least `64m`, at most `APP_MEM_MAX`, default `1g`). A `dockerfile` app can build
+another Dockerfile in its repository with `DEPLOYER_DOCKERFILE` (a path from the repository root,
+e.g. `deploy/all-in-one.Dockerfile`; the build context is still the app's root folder). Together
+they let a demo carry its own small databases in one container that starts and stops with it.
+
 **Static files and Unity WebGL.** The `static` preset's nginx serves pre-compressed files with the
 right headers: `*.wasm.br|gz` as `application/wasm`, `*.js.br|gz` as `application/javascript`,
 `*.json.br|gz` as `application/json` and `*.data|mem|symbols|unityweb.br|gz` as
