@@ -62,6 +62,93 @@ GitHub push ──webhook──▶ api ──job app.deploy──▶ worker (roo
   (REMOTE_ACCESS.md). The API has no Docker access, so it then enqueues `app.route` (only when the
   app has a live deployment) and the worker rewrites the Caddy file with the host block above.
 
+## On-demand apps (start on visit, stop when idle)
+
+Built for a low-power PC that hosts many demos: a **server app** (preset `node`, `python` or
+`dockerfile`, target `local`) runs only while people use it. Static sites (preset `static`, Unity
+WebGL builds included) stay up: their nginx container needs a few MB, so they never count.
+
+```text
+visitor ─▶ caddy ─▶ deployer-app-<slug>-<dep>:<port>         container running: normal proxy
+                └─(502/503/504: stopped or still booting)─▶ api /v1/ondemand/<app_id>
+                       ├─ slot free  → queue a start, answer "Starting <app>..." (503, refresh every 3 s)
+                       └─ cap reached → "All demo slots are in use, try again in a few minutes" (503)
+worker "on-demand" loop ─ pops the start queue → `docker start` (cap checked again)
+                        └ every 60 s: `docker stats` network counters unchanged for the idle time → `docker stop`
+```
+
+- The app's Caddy site file gets `handle_errors 502 503 504 { rewrite * /v1/ondemand/<app_id>;
+  reverse_proxy api:8000 }`. Caddy only produces those errors when it can't reach the container, so an
+  app's own 5xx responses pass through untouched. The same path restarts an app that crashed.
+- `GET` (any method) `/v1/ondemand/{app_id}` needs no sign-in; it returns the HTML page only (502 when the
+  app is unknown or not on demand). Redis keys: `ondemand:wake` (start queue), `ondemand:running` (set
+  kept by the worker), `ondemand:waking:<app_id>` (30 s de-duplication).
+- Each start and stop is logged by the worker (`on-demand <app_id>: started on visit`, `stopped after 10
+  idle minutes`, `start refused: 5 demos already running`) and appended to the app's **Runtime logs**.
+- "Idle" means the container's network counters did not move: an app that polls something by itself
+  never counts as idle. A deploy starts the new container even when the cap is reached; the idle check
+  stops it after the idle time like any other.
+- On worker start every live app's Caddy file is rewritten, so turning the feature on or off (or
+  updating from a version without it) needs no redeploy. Variables apply on the next deploy (or
+  worker restart).
+
+| Setting (`.env`) | Default | |
+|---|---|---|
+| `ONDEMAND_ENABLED` | `true` | `false` keeps every app running all the time (the old behaviour) |
+| `ONDEMAND_MAX_RUNNING` | `5` | on-demand apps running at once |
+| `ONDEMAND_IDLE_MINUTES` | `10` | minutes without traffic before an app stops |
+| `ONDEMAND_PORTFOLIO_URL` | empty | a link shown on the "starting" and "slots full" pages |
+| app variable `DEPLOYER_ALWAYS_ON=1` | – | this app is never stopped and doesn't count (bots, webhooks, cron) |
+
+Co-hosted apps and cloud targets are never on demand. Keep each app small: `APP_MEM_LIMIT` (default
+512m) caps every container, so the cap bounds the worst case at `ONDEMAND_MAX_RUNNING × APP_MEM_LIMIT`.
+
+**Static files and Unity WebGL.** The `static` preset's nginx serves pre-compressed files with the
+right headers: `*.wasm.br|gz` as `application/wasm`, `*.js.br|gz` as `application/javascript`,
+`*.json.br|gz` as `application/json` and `*.data|mem|symbols|unityweb.br|gz` as
+`application/octet-stream`, each with `Content-Encoding: br` / `gzip` and `Vary: Accept-Encoding`. Unity's
+"Decompression Fallback" is not needed.
+
+## Manifest (`deploy/deployer.json`)
+
+A repository can say how it deploys instead of relying on detection. When `deploy/deployer.json` exists,
+`POST /apps/detect` (and `deployer app create`) take every field from it:
+
+```json
+{
+  "name": "budgeter-web",
+  "type": "node",
+  "root": ".",
+  "install": "npm ci",
+  "build": "npm run build",
+  "start": "node server.js",
+  "output": "dist",
+  "port": 8080,
+  "port_env": "PORT",
+  "health": "/healthz",
+  "byo_keys": ["OPENAI_API_KEY"],
+  "env_needed": ["SUPABASE_URL", "SUPABASE_ANON_KEY"],
+  "database": false
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `type` (required) | `static`, `webgl` (= `static`, served with the WebGL headers above), `node`, `python`, `dockerfile` |
+| `name` | app name (default: the repository's) |
+| `root` | folder of the app in the repository (monorepos), default `.` |
+| `install`, `build`, `start` | the preset's commands (`start` is required for `python`) |
+| `output` | static build folder (default: first of `dist`, `build`, `out`, `public`, `.`) |
+| `port` | the container port of a `dockerfile` app |
+| `port_env` | the variable the app reads its port from. Deployer always sets `PORT`; anything else is a warning |
+| `health` | a path that answers 200 when the app is up (for checks and the runbook; the deploy waits for the port) |
+| `byo_keys` | keys **visitors** type into the app's own UI (AI API keys). Never pre-filled, and the draft warns not to set them: the instance owner's AI keys must not reach a public demo |
+| `env_needed` | variables the deployment must set (non-AI config such as a Supabase anon key or a Google OAuth client ID), merged with `.env.example` |
+| `database` | `true` suggests database access |
+
+A file may hold one object, a list, or `{"apps": [...]}` (an app plus a `dashboard/` folder): detection
+uses the first entry and the warnings name the others, which are created with their `root`.
+
 ## Hosting targets (docs/CLOUD.md)
 
 Where an app runs is its `target`: `local` (default, everything in this document) or a cloud target on

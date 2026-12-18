@@ -33,6 +33,7 @@ from app.routers import (
     mcp,
     members,
     monitoring,
+    ondemand,
     projects,
     query,
     remote_access,
@@ -156,6 +157,7 @@ def create_app() -> FastAPI:
         github_app,
         mcp,
         monitoring,
+        ondemand,
     ):
         app.include_router(module.router, prefix="/v1")
     return app

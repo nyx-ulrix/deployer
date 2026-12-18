@@ -327,6 +327,27 @@ class DockerCli:
                 rows.append({"name": parts[0], "app": parts[1], "deployment": parts[2]})
         return rows
 
+    # --- on-demand apps (services/ondemand.py) --------------------------------------------------
+
+    def running_containers(self) -> list[str]:
+        out = self._run(
+            ["docker", "ps", "--filter", "label=deployer.app", "--filter", "status=running", "--format", "{{.Names}}"]
+        )
+        return out.split()
+
+    def start_container(self, name: str) -> None:
+        self._run(["docker", "start", name])
+
+    def stop_container(self, name: str) -> None:
+        self._run(["docker", "stop", "--time", "10", name], timeout=60)
+
+    def net_io(self, names: list[str]) -> dict[str, str]:
+        """{name: "rx / tx"} network counters (the idle check only compares them)."""
+        out = self._run(
+            ["docker", "stats", "--no-stream", "--format", "{{.Name}}\t{{.NetIO}}", *names], timeout=60, check=False
+        )
+        return dict(line.split("\t", 1) for line in out.splitlines() if "\t" in line)
+
     def remove_image(self, tag: str) -> None:
         self._run(["docker", "rmi", "-f", tag], check=False)
 
