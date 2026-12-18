@@ -122,13 +122,13 @@ Everything runs as Docker containers inside WSL on the owner's PC (a dedicated d
 
 | Deploys: an app with its live deployment, build log and runtime log | Monitoring: host, containers and API traffic |
 |---|---|
-| ![Deploys tab](docs/media/dashboard-deploys.png) | ![Monitoring](docs/media/dashboard-monitoring.png) |
+| ![Deploys tab](docs/media/dashboard-deploys.jpg) | ![Monitoring](docs/media/dashboard-monitoring.jpg) |
 | **Schema viewer**: ER diagram across SQL and NoSQL | **Query console** |
-| ![Schema viewer](docs/media/dashboard-schema.png) | ![Query console](docs/media/dashboard-query.png) |
+| ![Schema viewer](docs/media/dashboard-schema.jpg) | ![Query console](docs/media/dashboard-query.jpg) |
 | **On-demand app waking up** (what a visitor sees for a few seconds) | **All demo slots in use** |
 | ![Starting page](docs/media/ondemand-starting.png) | ![Slots full page](docs/media/ondemand-full.png) |
 
-A 40-second tour of the dashboard: [docs/media/dashboard-tour.mp4](docs/media/dashboard-tour.mp4).
+A 27-second tour of the dashboard: [docs/media/dashboard-tour.mp4](docs/media/dashboard-tour.mp4).
 
 ## Tech stack
 
