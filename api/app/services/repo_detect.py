@@ -264,17 +264,23 @@ def _from_manifest(entry: dict, files: dict[str, str], name: str, branch: str, o
         value = entry.get(key)
         return value.strip() or None if isinstance(value, str) else None
 
+    def names(key: str) -> list[str]:  # a list of names, an object {name: note}, or true/false
+        value = entry.get(key)
+        return [k for k in value if isinstance(k, str)] if isinstance(value, list | dict) else []
+
     root = (text("root") or ".").strip("/") or "."
-    byo = [k for k in entry.get("byo_keys") or [] if isinstance(k, str)]
-    needed = [k for k in entry.get("env_needed") or [] if isinstance(k, str)]
+    byo = names("byo_keys")
+    needed = [k for k in names("env_needed") if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k)]
     warnings = []
     if others:
         warnings.append(f"The manifest lists {len(others) + 1} apps; also create: " + ", ".join(others) + ".")
     port_env = text("port_env")
     if port_env and port_env != "PORT":
         warnings.append(f"Deployer sets PORT, not {port_env}; the app should listen on $PORT.")
-    if byo:
-        warnings.append("Visitors bring their own " + ", ".join(byo) + "; never set them here.")
+    if byo or entry.get("byo_keys") is True:
+        warnings.append(
+            "Visitors bring their own AI keys (" + (", ".join(byo) or "in the app") + "); never set them here."
+        )
     port = entry.get("port")
     keys = env_keys(files, "" if root == "." else root)
     return {
@@ -285,7 +291,7 @@ def _from_manifest(entry: dict, files: dict[str, str], name: str, branch: str, o
         "install_command": text("install"),
         "build_command": text("build"),
         "start_command": text("start"),
-        "output_dir": text("output"),
+        "output_dir": text("output") or text("build_output"),
         "container_port": port if isinstance(port, int) else None,
         "env_keys": [k for k in dict.fromkeys(needed + keys) if k not in byo],
         "byo_keys": byo,

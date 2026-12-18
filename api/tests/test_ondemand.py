@@ -102,3 +102,27 @@ def test_manifest_overrides_detection():
     webgl = repo_detect._from_manifest(repo_detect.manifest_apps(manifest)[1], {}, "x", "main", [])
     assert (webgl["preset"], webgl["root_dir"], webgl["output_dir"]) == ("static", "dashboard", "Build")
     assert repo_detect.manifest_apps("not json") == []
+
+
+def test_public_build_variables_and_node_for_python_builds(db, project):
+    site = make_app(db, project, "Site", preset="static", env={"VITE_SUPABASE_URL": 'https://x.co/$a"b', "SECRET": "s"})
+    text = deployments.generate_dockerfile(site)
+    assert 'ENV VITE_SUPABASE_URL="https://x.co/\\$a\\"b"' in text and "SECRET" not in text
+    assert text.index("ENV VITE_") < text.index("RUN if [ -f package.json ]")
+    api = make_app(db, project, "Api", preset="python", build_command="cd web && npm ci && npm run build")
+    assert "COPY --from=node:22-slim /usr/local/bin/node" in deployments.generate_dockerfile(api)
+    plain = make_app(db, project, "Plain", preset="python", start_command="python app.py")
+    assert "node" not in deployments.generate_dockerfile(plain)
+
+
+def test_manifest_shapes_seen_in_the_wild():
+    # env_needed as an object of notes, byo_keys as true, build_output instead of output
+    entry = {
+        "type": "static",
+        "build_output": "dist",
+        "byo_keys": True,
+        "env_needed": {"VITE_SUPABASE_URL": "build-time, public", "DEPLOYER_DB_<SOURCE>_URL": "x"},
+    }
+    d = repo_detect._from_manifest(entry, {}, "site", "main", [])
+    assert d["output_dir"] == "dist" and d["env_keys"] == ["VITE_SUPABASE_URL"] and d["byo_keys"] == []
+    assert any("AI keys" in w for w in d["warnings"])

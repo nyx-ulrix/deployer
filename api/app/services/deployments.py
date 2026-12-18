@@ -593,11 +593,34 @@ _NGINX_CONF = (
 )
 
 
+# Variables a front-end bundler bakes into the public bundle: they are public by design, so the build gets
+# them (docs/DEPLOYMENTS.md "Build-time variables"). Every other variable stays runtime-only.
+PUBLIC_BUILD_PREFIXES = ("VITE_", "NEXT_PUBLIC_", "EXPO_PUBLIC_", "REACT_APP_", "PUBLIC_")
+
+
+def build_env_lines(app: App) -> list[str]:
+    lines = []
+    for key, value in sorted(env_of(app).items()):
+        if key.upper().startswith(PUBLIC_BUILD_PREFIXES) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            lines.append(f"ENV {key}={json.dumps(str(value)).replace('$', chr(92) + '$')}")
+    return lines
+
+
+# A python app whose build runs npm (a Flask API + a Vite front end): Node from the official image.
+_NODE_IN_PYTHON = [
+    "COPY --from=node:22-slim /usr/local/bin/node /usr/local/bin/node",
+    "COPY --from=node:22-slim /usr/local/lib/node_modules /usr/local/lib/node_modules",
+    "RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm"
+    " && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx",
+]
+
+
 def generate_dockerfile(app: App) -> str | None:
     """The build recipe for the static/node/python presets; None for `dockerfile` (the repo's own)."""
     if app.preset == "dockerfile":
         return None
     lines: list[str] = []
+    build_env = build_env_lines(app)
     if app.preset == "static":
         install = app.install_command or f"if [ -f package.json ]; then {_NPM_INSTALL}; fi"
         build = app.build_command or (
@@ -620,6 +643,7 @@ def generate_dockerfile(app: App) -> str | None:
             "FROM node:22-alpine AS build",
             "WORKDIR /app",
             "COPY . .",
+            *build_env,
             f"RUN {install}",
             f"RUN {build}",
             f"RUN {collect}",
@@ -629,15 +653,20 @@ def generate_dockerfile(app: App) -> str | None:
             "EXPOSE 80",
         ]
     elif app.preset == "node":
-        lines += ["FROM node:22-alpine", "WORKDIR /app", "COPY . .", f"RUN {app.install_command or _NPM_INSTALL}"]
+        lines += ["FROM node:22-alpine", "WORKDIR /app", "COPY . .", *build_env]
+        lines.append(f"RUN {app.install_command or _NPM_INSTALL}")
         if app.build_command:
             lines.append(f"RUN {app.build_command}")
         lines += ["ENV PORT=3000", "EXPOSE 3000", f"CMD {json.dumps(['sh', '-c', app.start_command or 'npm start'])}"]
     elif app.preset == "python":
+        commands = f"{app.install_command or ''} {app.build_command or ''}"
+        lines += ["FROM python:3.12-slim"]
+        if re.search(r"\bnp[mx]\b", commands):
+            lines += _NODE_IN_PYTHON
         lines += [
-            "FROM python:3.12-slim",
             "WORKDIR /app",
             "COPY . .",
+            *build_env,
             f"RUN {app.install_command or 'pip install --no-cache-dir -r requirements.txt'}",
         ]
         if app.build_command:
