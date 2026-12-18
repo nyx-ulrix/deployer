@@ -248,12 +248,13 @@ def _load_plugins() -> None:
 def start_background_tasks(stop: threading.Event, *, concurrency: int | None = None) -> list[threading.Thread]:
     concurrency = concurrency or max(1, int(os.environ.get("WORKER_CONCURRENCY", "2")))
     specs: list[tuple[str, BackgroundTask]] = [(f"runner-{i + 1}", runner_loop) for i in range(concurrency)]
-    from app.services import deployments, metrics, source_sync
+    from app.services import deployments, metrics, ondemand, source_sync
 
     specs += [
         ("scheduler", scheduler_loop),
         ("mongo-replset", mongo_replset_loop),
         ("app-logs", deployments.logs_loop),
+        ("on-demand", ondemand.loop),
         ("source-sync", source_sync.sync_loop),
         ("metrics", metrics.sample_loop),
         *_tasks,

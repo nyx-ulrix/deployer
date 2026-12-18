@@ -207,6 +207,12 @@ services:
       DEPLOYER_ALLOW_INSECURE_PRIMARY: ${DEPLOYER_ALLOW_INSECURE_PRIMARY:-}
       # Query console (docs/QUERY_CONSOLE.md): MongoDB shell code runs in this sidecar, never here.
       QUERY_SHELL_URL: http://query-shell:8090
+      # On-demand apps (docs/DEPLOYMENTS.md): server apps start on a visit, stop after this many idle
+      # minutes, and at most this many run at once (static sites don't count).
+      ONDEMAND_ENABLED: ${ONDEMAND_ENABLED:-true}
+      ONDEMAND_MAX_RUNNING: ${ONDEMAND_MAX_RUNNING:-5}
+      ONDEMAND_IDLE_MINUTES: ${ONDEMAND_IDLE_MINUTES:-10}
+      ONDEMAND_PORTFOLIO_URL: ${ONDEMAND_PORTFOLIO_URL:-}
     volumes:
       # Shared with the tunnel sidecar: desired.json (written by the API) / status.json.
       - tunnel_state:/tunnel

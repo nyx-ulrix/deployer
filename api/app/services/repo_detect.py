@@ -10,6 +10,9 @@ import json
 import re
 
 ENV_FILES = (".env.example", ".env.sample", ".env.template")
+MANIFEST = "deploy/deployer.json"  # docs/DEPLOYMENTS.md "Manifest"
+_MANIFEST_PRESETS = {"static": "static", "webgl": "static", "node": "node", "python": "python"}
+_MANIFEST_PRESETS["dockerfile"] = "dockerfile"
 _DIR_FILES = (
     "Dockerfile",
     "package.json",
@@ -49,7 +52,7 @@ def _dirs(tree: list[str]) -> list[str]:
 def wanted_files(tree: list[str]) -> list[str]:
     """Paths (present in the tree) whose contents `detect` reads."""
     present = set(tree)
-    out = []
+    out = [MANIFEST] if MANIFEST in present else []
     for directory in _dirs(tree):
         for name in _DIR_FILES:
             path = _join(directory, name)
@@ -244,8 +247,61 @@ def env_keys(files: dict[str, str], directory: str) -> list[str]:
     return []
 
 
+def manifest_apps(text: str) -> list[dict]:
+    """The entries of a `deploy/deployer.json` (one object, a list, or `{"apps": [...]}`)."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return []
+    if isinstance(data, dict) and isinstance(data.get("apps"), list):
+        data = data["apps"]
+    items = data if isinstance(data, list) else [data]
+    return [i for i in items if isinstance(i, dict) and i.get("type") in _MANIFEST_PRESETS]
+
+
+def _from_manifest(entry: dict, files: dict[str, str], name: str, branch: str, others: list[str]) -> dict:
+    def text(key: str) -> str | None:
+        value = entry.get(key)
+        return value.strip() or None if isinstance(value, str) else None
+
+    root = (text("root") or ".").strip("/") or "."
+    byo = [k for k in entry.get("byo_keys") or [] if isinstance(k, str)]
+    needed = [k for k in entry.get("env_needed") or [] if isinstance(k, str)]
+    warnings = []
+    if others:
+        warnings.append(f"The manifest lists {len(others) + 1} apps; also create: " + ", ".join(others) + ".")
+    port_env = text("port_env")
+    if port_env and port_env != "PORT":
+        warnings.append(f"Deployer sets PORT, not {port_env}; the app should listen on $PORT.")
+    if byo:
+        warnings.append("Visitors bring their own " + ", ".join(byo) + "; never set them here.")
+    port = entry.get("port")
+    keys = env_keys(files, "" if root == "." else root)
+    return {
+        "name": text("name") or name,
+        "branch": branch,
+        "root_dir": root,
+        "preset": _MANIFEST_PRESETS[entry["type"]],
+        "install_command": text("install"),
+        "build_command": text("build"),
+        "start_command": text("start"),
+        "output_dir": text("output"),
+        "container_port": port if isinstance(port, int) else None,
+        "env_keys": [k for k in dict.fromkeys(needed + keys) if k not in byo],
+        "byo_keys": byo,
+        "health_path": text("health"),
+        "database_access_suggested": bool(entry.get("database")),
+        "detected": [{"what": f"{entry['type']} app", "from": MANIFEST}],
+        "warnings": warnings,
+    }
+
+
 def detect(files: dict[str, str], tree: list[str], *, name: str = "", branch: str = "main") -> dict:
     """App draft (never persisted): see `POST /projects/{pid}/apps/detect` in docs/API.md."""
+    entries = manifest_apps(files.get(MANIFEST, ""))
+    if entries:
+        others = [str(e.get("name") or e.get("root") or "?") for e in entries[1:]]
+        return _from_manifest(entries[0], files, name, branch, others)
     present = set(tree) | set(files)
     root_dir = "."
     found = _detect_dir(files, present, "")

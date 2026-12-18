@@ -72,6 +72,11 @@ class Settings(BaseSettings):
     app_network: str = "deployer_apps"  # only caddy and the worker share it (A-019)
     app_db_network: str = "deployer_appdb"  # apps with database access: only the databases are on it (A-019)
     app_mem_limit: str = "512m"
+    # docs/DEPLOYMENTS.md "On-demand apps": server apps start on a visit and stop when idle.
+    ondemand_enabled: bool = True
+    ondemand_max_running: int = 5
+    ondemand_idle_minutes: int = 10
+    ondemand_portfolio_url: str = ""  # linked from the "starting" / "slots full" pages
     app_build_dir: str = ""
     # docs/MONITORING.md: containers of this compose project (plus deployed apps) are sampled.
     compose_project: str = "deployer"

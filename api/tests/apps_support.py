@@ -116,6 +116,23 @@ class FakeDockerCli(DockerCli):
         self._step("logs", container, since)
         return list(self.log_lines)
 
+    # on-demand apps (services/ondemand.py)
+    net: dict[str, str] = {}
+
+    def running_containers(self):
+        return [n for n, c in self.containers.items() if c.get("running", True) and "deployer.app" in c["labels"]]
+
+    def start_container(self, name):
+        self._step("start", name)
+        self.containers[name]["running"] = True
+
+    def stop_container(self, name):
+        self._step("stop", name)
+        self.containers[name]["running"] = False
+
+    def net_io(self, names):
+        return {n: self.net.get(n, "0B / 0B") for n in names}
+
     def caddy_container(self):
         return "deployer-caddy-1"
 
