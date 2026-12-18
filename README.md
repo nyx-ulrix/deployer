@@ -55,6 +55,11 @@ Google/GitHub sign-in uses OAuth apps that *you* create (optional).
   (static site, Node, Python or your own Dockerfile) and adds the webhook; every push builds it on this PC and swaps it in behind Caddy with zero downtime,
   rollbacks, build and runtime logs, and `https://shop.example.com` through the same Cloudflare
   tunnel ([docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md)).
+- **On-demand apps for low-power servers** - server apps start when someone visits (a short
+  *Starting...* page, then the app), stop after 10 idle minutes, and at most 5 run at once; a 6th visitor
+  gets a friendly *All demo slots are in use* page. Static sites and Unity WebGL builds are served as
+  plain files with the right `Content-Encoding` and never count. Repositories can describe themselves in
+  a `deploy/deployer.json` manifest ([docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md#on-demand-apps-start-on-visit-stop-when-idle)).
 - **Cloud hosting on your own AWS or Firebase account** - pick per app where it runs: this PC, AWS
   (static sites on S3 + CloudFront, full apps on App Runner) or Firebase (Hosting, full apps on Cloud
   Run). Cloud apps keep serving when this PC is off, get custom domains (DNS records created in
@@ -112,6 +117,61 @@ flowchart LR
 ```
 
 Everything runs as Docker containers inside WSL on the owner's PC (a dedicated distro with Docker Engine by default), or straight on a Linux server's Docker Engine: Caddy is the single front door, the dashboard and API sit behind it, and the worker builds and runs deployed apps and background jobs. People on the PC reach it on port 8080 (the LAN too, once the owner opens it there); the internet reaches it only through an optional Cloudflare tunnel, under the owner's own domain or a temporary quick-tunnel address for testing. Outside services are all the owner's own accounts (GitHub, Google, AWS, Firebase) and, for co-hosting, other PCs that connect out to this one - the full picture, network by network, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Screenshots
+
+| Deploys: an app with its live deployment, build log and runtime log | Monitoring: host, containers and API traffic |
+|---|---|
+| ![Deploys tab](docs/media/dashboard-deploys.png) | ![Monitoring](docs/media/dashboard-monitoring.png) |
+| **Schema viewer**: ER diagram across SQL and NoSQL | **Query console** |
+| ![Schema viewer](docs/media/dashboard-schema.png) | ![Query console](docs/media/dashboard-query.png) |
+| **On-demand app waking up** (what a visitor sees for a few seconds) | **All demo slots in use** |
+| ![Starting page](docs/media/ondemand-starting.png) | ![Slots full page](docs/media/ondemand-full.png) |
+
+A 40-second tour of the dashboard: [docs/media/dashboard-tour.mp4](docs/media/dashboard-tour.mp4).
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| API and worker | Python 3.12, FastAPI, SQLAlchemy 2 + Alembic, Pydantic settings, Redis job queue, uvicorn |
+| Dashboard | React 19, TypeScript, Vite, Tailwind CSS 4, React Flow (ER diagrams), Vitest |
+| Platform databases | MariaDB 11 (platform schema + managed SQL), MongoDB 8 (managed NoSQL, replica set), Redis 7 |
+| Edge | Caddy 2 (one front door, per-app site files, on-demand wake fallback), Cloudflare Tunnel (`cloudflared`) |
+| Apps | Docker Engine + BuildKit, generated Dockerfiles per preset, nginx for static / WebGL sites |
+| Installers | PowerShell + a C# WinForms setup/tray app (`DeployerSetup.exe`), Bash + systemd on Linux |
+| Cloud (optional) | AWS (S3, CloudFront, App Runner, RDS, DynamoDB) and Google (Firebase Hosting, Cloud Run, Firestore) through their APIs |
+| CI | GitHub Actions: ruff, pytest (unit + MariaDB/MongoDB/Docker integration), Vitest, shellcheck, gitleaks, signed release images on GHCR |
+
+## Skills demonstrated
+
+Deployer is a one-person, full-stack platform project: a self-hosted Supabase + Vercel for old PCs.
+It shows **backend design** (a FastAPI service with about 900 tests, a Redis job system, Alembic
+migrations, an MCP server for AI agents), **infrastructure and DevOps** (Docker networks that isolate
+apps from the API, zero-downtime container swaps behind Caddy, Cloudflare tunnels, encrypted backups
+with point-in-time recovery, GitHub Actions releases), **systems thinking on constrained hardware**
+(on-demand app processes with an idle timer and a running cap, memory budgets per service),
+**security work** (secrets encrypted at rest, least-privilege database users, webhook signatures, a
+written audit of about 200 tracked findings) and **product UX** (a React dashboard, a one-click Windows
+installer, guided setup for OAuth and domains).
+
+## How-tos
+
+- **Host a demo that sleeps when nobody uses it.** Deploy any Node / Python / Dockerfile app; it is on
+  demand by default. Set `ONDEMAND_PORTFOLIO_URL` in `.env` to link your other work from the waiting
+  pages, and `ONDEMAND_MAX_RUNNING` / `ONDEMAND_IDLE_MINUTES` to fit your machine.
+- **Keep one app always running** (a bot, a webhook receiver, a scheduler): add the variable
+  `DEPLOYER_ALWAYS_ON=1` to the app and deploy it again.
+- **Describe a repository once:** commit `deploy/deployer.json` (`type`, `build`, `start`, `env_needed`,
+  `byo_keys`...); *New app* and `deployer app create` then fill everything in from it.
+- **AI demos without paying for visitors:** list the AI keys under `byo_keys` and let the app ask
+  visitors for their own key in its UI. Deployer never pre-fills those names, so the owner's keys stay
+  out of public demos; non-AI config (a Supabase anon key, an OAuth client ID) stays in the app's
+  environment.
+- **Serve a Unity WebGL build:** `"type": "webgl"` with `"output"` pointing at the build folder; the
+  compressed `.br` / `.gz` files are served with the right headers, no decompression fallback needed.
+- **Deploy from a terminal or an AI agent:** `deployer login`, then `deployer app create <project>
+  --repo <url>` and `deployer deploy <app> --wait` ([docs/CLI.md](docs/CLI.md)).
 
 ## Documentation
 
@@ -521,6 +581,22 @@ Linux servers: see [docs/SETUP.md "Troubleshooting"](docs/SETUP.md#9-troubleshoo
 | Docker Desktop was closed, crashed or the PC woke from sleep, and Deployer is down | `deployer start` (or *Deployer Control → Start*) starts Docker Desktop if needed, repairs it when it crashes on its leftover socket files, and brings Deployer back. With *Start Deployer when I sign in* on (`deployer autostart on`) this happens on its own at sign-in. |
 | *Docker Desktop cannot start until Windows is restarted* | After sleep/wake Windows sometimes can no longer create Docker Desktop's socket files (*"The file cannot be accessed by the system"*); Docker Desktop then crashes on every start. Restart Windows. To stop it recurring, move to the **Free Docker Engine** (WSL2), which does not use Docker Desktop at all: export everything (dashboard *Settings -> Export & import*), uninstall, install again choosing *Free Docker Engine*, then pick *Restore from export*. |
 | Docker Desktop asks you to sign in | Only needed if your organisation requires a paid Docker subscription. Otherwise skip it, or reinstall with the free Docker Engine. |
+
+### FAQ
+
+- **Why does my app show "Starting..." for a few seconds?** It was stopped after 10 minutes without
+  visitors (on-demand apps). The first visit starts it; the page opens the app by itself.
+- **Visitors see "All demo slots are in use".** `ONDEMAND_MAX_RUNNING` apps are already running. Each
+  stops after `ONDEMAND_IDLE_MINUTES` without traffic; raise the cap only if the machine has the memory
+  (`ONDEMAND_MAX_RUNNING × APP_MEM_LIMIT`).
+- **An on-demand app never stops.** "Idle" means no network traffic at all; an app that polls an API or
+  keeps a WebSocket open by itself stays up. Make it quiet, or accept it as always on.
+- **Where is the API reference?** [docs/API.md](docs/API.md) (dashboard API), [docs/DATA_API.md](docs/DATA_API.md)
+  (project data with API keys), [docs/MCP.md](docs/MCP.md) (AI agents) and `/v1/docs` on your own instance
+  (OpenAPI).
+- **Can I move everything to another computer?** Yes: *Settings → Export & import* writes one encrypted
+  file with settings, users, projects and database contents; restore it with *Restore from export* during
+  setup on the new machine.
 
 When asking for help, include the output of `deployer status` and the latest `install-*.log` from
 `%ProgramData%\Deployer\logs` - they never contain your passwords, but check before sharing.

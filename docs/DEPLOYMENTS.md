@@ -109,6 +109,18 @@ right headers: `*.wasm.br|gz` as `application/wasm`, `*.js.br|gz` as `applicatio
 `application/octet-stream`, each with `Content-Encoding: br` / `gzip` and `Vary: Accept-Encoding`. Unity's
 "Decompression Fallback" is not needed.
 
+## Build-time variables
+
+Front-end bundlers bake some variables into the published JavaScript, so they must exist while the
+site builds, not only when it runs. Variables whose names start with `VITE_`, `NEXT_PUBLIC_`,
+`EXPO_PUBLIC_`, `REACT_APP_` or `PUBLIC_` are passed to the build of the `static`, `node` and
+`python` presets (as `ENV` lines in the generated Dockerfile, before the install and build steps).
+They end up public in the bundle by design, so only put public values there (a Supabase URL and anon
+key, an OAuth client ID). All other variables stay runtime-only and never reach the image.
+
+A `python` app whose install or build command runs `npm` / `npx` (a Flask API with a Vite front end)
+gets Node 22 copied into its image from the official `node:22-slim` image.
+
 ## Manifest (`deploy/deployer.json`)
 
 A repository can say how it deploys instead of relying on detection. When `deploy/deployer.json` exists,
@@ -138,15 +150,16 @@ A repository can say how it deploys instead of relying on detection. When `deplo
 | `name` | app name (default: the repository's) |
 | `root` | folder of the app in the repository (monorepos), default `.` |
 | `install`, `build`, `start` | the preset's commands (`start` is required for `python`) |
-| `output` | static build folder (default: first of `dist`, `build`, `out`, `public`, `.`) |
+| `output` (or `build_output`) | static build folder (default: first of `dist`, `build`, `out`, `public`, `.`) |
 | `port` | the container port of a `dockerfile` app |
 | `port_env` | the variable the app reads its port from. Deployer always sets `PORT`; anything else is a warning |
 | `health` | a path that answers 200 when the app is up (for checks and the runbook; the deploy waits for the port) |
-| `byo_keys` | keys **visitors** type into the app's own UI (AI API keys). Never pre-filled, and the draft warns not to set them: the instance owner's AI keys must not reach a public demo |
-| `env_needed` | variables the deployment must set (non-AI config such as a Supabase anon key or a Google OAuth client ID), merged with `.env.example` |
+| `byo_keys` | a list (or `true`): keys **visitors** type into the app's own UI (AI API keys). Never pre-filled, and the draft warns not to set them: the instance owner's AI keys must not reach a public demo |
+| `env_needed` | a list of names, or an object `{name: note}`: variables the deployment must set (non-AI config such as a Supabase anon key or a Google OAuth client ID), merged with `.env.example` |
 | `database` | `true` suggests database access |
 
-A file may hold one object, a list, or `{"apps": [...]}` (an app plus a `dashboard/` folder): detection
+Unknown fields (`notes`, `spa_fallback`, `demo_path`...) are ignored, so a manifest can carry notes for
+people. A file may hold one object, a list, or `{"apps": [...]}` (an app plus a `dashboard/` folder): detection
 uses the first entry and the warnings name the others, which are created with their `root`.
 
 ## Hosting targets (docs/CLOUD.md)
