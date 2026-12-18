@@ -589,6 +589,8 @@ _NGINX_CONF = (
             ("(data|mem|symbols|unityweb)", "application/octet-stream"),
         )
     )
+    # A sub-app with its own index.html (e.g. /dashboard/) gets its own SPA fallback.
+    + "location ~ ^/([^/]+)/ { try_files $uri $uri/ /$1/index.html /index.html; } "
     + "location / { try_files $uri $uri/ /index.html; } }"
 )
 
