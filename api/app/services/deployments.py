@@ -158,7 +158,11 @@ def clone_token(db: Session, app: App) -> str | None:
         raise jobs.JobError(
             f"The GitHub connection of {who} was removed; reconnect GitHub or add a token in the app's settings"
         )
-    return github.token_of(conn)
+    token = github.token_of(conn)
+    if github.token_rejected(token):  # revoked at GitHub: a public repository still clones without it
+        github.note_rejected(db, conn.user_id)
+        return None
+    return token
 
 
 def webhook_secret(app: App) -> str:

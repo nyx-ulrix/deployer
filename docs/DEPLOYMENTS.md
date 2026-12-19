@@ -270,9 +270,15 @@ The New app dialog starts with **Choose a repository**; everything it fills in s
    `GET /v1/integrations/github` → `{connected, login, scopes, configured}`; with `?check=1` it also asks
    GitHub whether the saved token still works (`rejected`: true when GitHub refuses it, for example after
    the access was revoked; null when GitHub can't be reached), and the dashboard then offers *Reconnect
-   GitHub*. Reconnecting replaces the token and keeps the apps linked. Disconnect in Account
-   settings (`DELETE /v1/integrations/github` → `{ok, apps_using_connection, message}`); GitHub's own
-   revoke is at github.com/settings/applications.
+   GitHub*. Reconnecting replaces the token and keeps the apps linked; the old token is revoked at GitHub
+   (`DELETE /applications/{client_id}/token`), because GitHub keeps at most 10 tokens per user, OAuth app
+   and scope set and silently revokes the oldest, so tokens left behind would end up revoking the live one.
+   Disconnect in Account settings (`DELETE /v1/integrations/github` → `{ok, apps_using_connection,
+   message}`) revokes it too. **A refused token** (401) is dropped instead of failing: detect reads a public
+   repository anonymously and clones go out without it, so public repositories keep deploying; private
+   ones fail until a reconnect. The first refusal logs a warning, writes the audit row
+   `github.token_rejected` and opens the `github_connection_rejected` alert until the user reconnects. The
+   **GitHub App** (below) avoids user tokens for clones altogether.
 2. **Pick a repository** from `GET /v1/integrations/github/repos?q=&page=` (GitHub `/user/repos`,
    affiliation owner + collaborator + organization member, most recently pushed first, 100 per page;
    `q` searches name/description over up to 5 pages; 409 `github_not_connected` without a connection

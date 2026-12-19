@@ -95,7 +95,10 @@ export function GitHubAccountCard() {
           {s.connected && s.rejected ? (
             <>
               GitHub: connected as <span className="font-medium">{s.login}</span>, but GitHub no longer accepts this
-              access (it was revoked). Reconnect so apps can clone again.
+              access (revoked or replaced). Public repositories still deploy.{" "}
+              {s.app
+                ? "Your apps clone through the GitHub App; reconnect only for repositories it isn't installed on."
+                : "Set up the GitHub App below so clones never depend on this connection, or reconnect."}
             </>
           ) : s.connected ? (
             <>

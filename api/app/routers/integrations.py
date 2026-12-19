@@ -9,6 +9,9 @@ from app.errors import ApiError
 from app.services import audit, github, github_app, oauth
 
 router = APIRouter(tags=["integrations"])
+REVOKED_MESSAGE = (
+    "Deployer also revoked the token at GitHub. Review access any time at https://github.com/settings/applications."
+)
 
 
 @router.get("/integrations/github")
@@ -18,6 +21,8 @@ def github_status(user: CurrentUser, db: DbSession, check: bool = False) -> dict
     if check:  # one call to GitHub: is the saved token still accepted?
         conn = github.get_connection(db, user.id)
         out["rejected"] = github.token_rejected(github.token_of(conn)) if conn else False
+        if out["rejected"]:
+            github.note_rejected(db, user.id)
     return out
 
 
@@ -36,10 +41,12 @@ def github_disconnect(request: Request, user: CurrentUser, db: DbSession) -> dic
     conn = github.get_connection(db, user.id)
     apps = github.apps_using(db, user.id)
     if conn is not None:
+        github.revoke_token(db, github.token_of(conn))
+        github.clear_rejected(user.id)
         db.delete(conn)
         audit.record(db, "github.disconnect", request=request, user_id=user.id, login=conn.github_login)
         db.commit()
-    return {"ok": True, "apps_using_connection": apps, "message": github.REVOKE_HINT}
+    return {"ok": True, "apps_using_connection": apps, "message": REVOKED_MESSAGE}
 
 
 @router.get("/integrations/github/repos")
