@@ -157,11 +157,11 @@ installer, guided setup for OAuth and domains).
 
 ## How-tos
 
-- **Host a demo that sleeps when nobody uses it.** Deploy any Node / Python / Dockerfile app; it is on
-  demand by default. Set `ONDEMAND_PORTFOLIO_URL` in `.env` to link your other work from the waiting
+- **Host a demo that sleeps when nobody uses it.** Deploy any Node / Python / Dockerfile app with the
+  variable `DEPLOYER_ON_DEMAND=1`; apps without it run all the time. Set `ONDEMAND_PORTFOLIO_URL` in `.env` to link your other work from the waiting
   pages, and `ONDEMAND_MAX_RUNNING` / `ONDEMAND_IDLE_MINUTES` to fit your machine.
-- **Keep one app always running** (a bot, a webhook receiver, a scheduler): add the variable
-  `DEPLOYER_ALWAYS_ON=1` to the app and deploy it again.
+- **Keep an app always running** (a bot, a webhook receiver, a scheduler): that is the default; only
+  apps with `DEPLOYER_ON_DEMAND=1` stop when idle.
 - **Describe a repository once:** commit `deploy/deployer.json` (`type`, `build`, `start`, `env_needed`,
   `byo_keys`...); *New app* and `deployer app create` then fill everything in from it.
 - **AI demos without paying for visitors:** list the AI keys under `byo_keys` and let the app ask

@@ -105,7 +105,7 @@ with Session() as db:
             preset="node",
             port=8100 + i,
         )
-        deployments.set_env(app, {})
+        deployments.set_env(app, {"DEPLOYER_ON_DEMAND": "1"})
         deployments.rotate_webhook_secret(app)
         db.add(app)
         db.flush()

@@ -8,8 +8,10 @@ people use it, so a low-power PC can host many demos.
 - The worker's `loop` starts queued apps (checking the cap again), and every `CHECK_S` stops on-demand
   containers whose network counters haven't moved for `ONDEMAND_IDLE_MINUTES`.
 
-Static sites never count: their nginx container stays up (a few MB). Apps opt out with the variable
-`DEPLOYER_ALWAYS_ON=1`; co-hosted and cloud apps are never on demand.
+On demand is opt-in per app: the variable `DEPLOYER_ON_DEMAND=1`. Every other app runs all the time and
+never counts toward the cap (before 0.1.11 it was the default for every server app, which stopped apps
+that had always run; the worker starts those again, `resume_always_on`). `DEPLOYER_ALWAYS_ON=1` still
+wins. Static sites, co-hosted and cloud apps are never on demand.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ QUEUE = "ondemand:wake"  # list of app ids to start (API pushes, worker pops)
 RUNNING = "ondemand:running"  # set of on-demand app ids whose container runs (worker keeps it)
 WAKING_TTL_S = 30
 CHECK_S = 60
+TRUE = ("1", "true", "yes")
 
 
 def enabled() -> bool:
@@ -42,7 +45,9 @@ def is_on_demand(app: App) -> bool:
         return False
     from app.services.deployments import env_of
 
-    return env_of(app).get("DEPLOYER_ALWAYS_ON", "").strip().lower() not in ("1", "true", "yes")
+    env = env_of(app)
+    on = env.get("DEPLOYER_ON_DEMAND", "").strip().lower() in TRUE
+    return on and env.get("DEPLOYER_ALWAYS_ON", "").strip().lower() not in TRUE
 
 
 # ---------------------------------------------------------------------------------------------
@@ -172,7 +177,11 @@ class Manager:
         if len(running) >= get_settings().ondemand_max_running:
             _event(app_id, f"start refused: {len(running)} demos already running")
             return "full"
-        self.cli.start_container(name)
+        try:
+            self.cli.start_container(name)
+        except Exception as exc:  # noqa: BLE001 - say so in the app's runtime log instead of waiting forever
+            _event(app_id, f"start failed: {str(exc)[:200]}")
+            raise
         self.seen[name] = ("", self.clock())
         r.sadd(RUNNING, app_id)
         _event(app_id, "started on visit")
@@ -220,6 +229,35 @@ def refresh_routes(cli, factory) -> int:
     return n
 
 
+def resume_always_on(cli, factory) -> list[str]:
+    """Starts the stopped container of every live local server app that is not on demand: apps an older
+    version stopped as idle, or apps whose on-demand variable was removed."""
+    started = []
+    with factory() as db:
+        apps = db.scalars(
+            select(App).where(App.live_deployment_id.is_not(None), App.target == "local", App.preset != "static")
+        ).all()
+        wanted = {}
+        for app in apps:
+            dep = db.get(Deployment, app.live_deployment_id)
+            if not is_on_demand(app) and dep is not None and dep.status == "live" and dep.container_name:
+                wanted[dep.container_name] = app.id
+    if not wanted:
+        return started
+    running = set(cli.running_containers())
+    for name, app_id in wanted.items():
+        if name in running:
+            continue
+        try:
+            cli.start_container(name)
+        except Exception:  # noqa: BLE001 - one broken container must not block the others
+            log.exception("could not start %s", name)
+            continue
+        _event(app_id, "started again: this app runs all the time (not on demand)")
+        started.append(name)
+    return started
+
+
 def loop(stop) -> None:
     """Worker background task: starts queued apps at once, checks for idle ones every CHECK_S."""
     from app.services import jobs
@@ -229,6 +267,10 @@ def loop(stop) -> None:
         refresh_routes(get_docker(), jobs.get_sessionmaker())
     except Exception:  # noqa: BLE001
         log.exception("could not refresh app routes")
+    try:
+        resume_always_on(get_docker(), jobs.get_sessionmaker())
+    except Exception:  # noqa: BLE001
+        log.exception("could not start always-on apps")
     if not enabled():
         return
     mgr = Manager(get_docker(), jobs.get_sessionmaker())
