@@ -104,6 +104,9 @@ worker "on-demand" loop ─ pops the start queue → `docker start` (cap checked
 | app variable `DEPLOYER_ON_DEMAND=1` | – | this app starts on visit and stops when idle (demos) |
 | app variable `DEPLOYER_ALWAYS_ON=1` | – | overrides `DEPLOYER_ON_DEMAND` (the default without either is always on) |
 
+On-demand containers get a fresh tmpfs `/tmp` (256 MB) on every start, so lock and pid files left by a stop
+(an X server's `/tmp/.X99-lock`, for example) can't keep the app from starting again.
+
 Co-hosted apps and cloud targets are never on demand. Keep each app small: `APP_MEM_LIMIT` (default
 512m) caps every container, so the cap bounds the worst case at `ONDEMAND_MAX_RUNNING × APP_MEM_LIMIT`.
 
@@ -561,3 +564,23 @@ monorepos, env keys) and `tests/test_github_integration.py` (connect flow and sa
 repo listing, detect, create with a connection: clone token, webhook create/rotate/delete, localhost
 warning, removed connection, migration) against a fake GitHub; dashboard repo filter, draft mapping
 and env seeding in `deploys.test.ts`.
+
+## App disks (a size-capped data folder)
+
+An app keeps nothing between deploys except in the project's databases. An app that runs its own database
+inside its container (HawkerHub's MariaDB + MongoDB) can get one folder that survives redeploys and has a
+hard size limit: set the variable `DEPLOYER_DISK=/data` (an absolute folder) and the deploy mounts the Docker
+volume `deployer-disk-<app id>` there. The name comes from the app, so an app can only mount its own disk.
+Without the volume the deploy fails with that name: Deployer never lets such an app write into its
+container unbounded. The instance owner creates the volume once, on the server, as a fixed-size
+filesystem (Docker can't cap a folder on ext4 by itself):
+
+```bash
+APP=<app id>; SIZE=1536M; IMG=/srv/deployer-disks/$APP.img; MNT=/srv/deployer-disks/$APP
+sudo mkdir -p "$MNT" && sudo truncate -s $SIZE "$IMG" && sudo mkfs.ext4 -q "$IMG"
+echo "$IMG $MNT ext4 loop,nofail 0 2" | sudo tee -a /etc/fstab && sudo mount "$MNT"
+docker volume create --driver local --opt type=none --opt o=bind --opt device="$MNT" deployer-disk-$APP
+```
+
+When the filesystem is full, writes fail inside the app (its databases report "disk full"); the server's
+own disk is never touched. `df -h /srv/deployer-disks/<app id>` shows the usage.
