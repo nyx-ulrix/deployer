@@ -209,7 +209,9 @@ function RepoStep({
         <div className="rounded-xl border border-border bg-surface-2 p-4">
           <p className="flex items-center gap-2 font-medium">
             <GitHubIcon className="size-4" />{" "}
-            {rejected ? "GitHub no longer accepts Deployer's access. Connect again to pick a repository" : "Connect GitHub once, then pick a repository"}
+            {rejected
+              ? "GitHub no longer accepts Deployer's access. Connect again to pick a repository, or set up the GitHub App in Account settings so it never expires"
+              : "Connect GitHub once, then pick a repository"}
           </p>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted">
             <li>Deployer reads your repositories (including private ones) to detect how to build them and to clone them when deploying.</li>

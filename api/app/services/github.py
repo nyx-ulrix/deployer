@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.crypto import decrypt_secret, encrypt_secret
 from app.errors import ApiError, conflict
-from app.models import App, GitHubConnection, User
+from app.models import App, GitHubConnection, User, utcnow
 from app.services import repo_detect
 from app.services.instance_settings import oauth_app
 
@@ -33,11 +33,12 @@ API = "https://api.github.com"
 HTTP_TIMEOUT = 10.0
 # `workflow`: docs/CLOUD.md "C3" commits a GitHub Actions workflow file (GitHub refuses that without it).
 CONNECT_SCOPE = "repo admin:repo_hook read:user workflow"
-REVOKE_HINT = "You can also revoke Deployer's access at https://github.com/settings/applications."
 MAX_FILE_BYTES = 256 * 1024
 MAX_FILES = 40
 _REPO_URL = re.compile(r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$", re.I)
 NOT_ACCESSIBLE = "Repository not found or not accessible — connect GitHub for private repositories"
+# Redis key per user: set the first time GitHub refuses that user's saved token, cleared on (re)connect.
+REJECTED_KEY = "github:rejected:"
 
 
 class GitHubError(Exception):
@@ -98,7 +99,11 @@ def require_token(db: Session, user_id: str) -> str:
 
 
 def save_connection(db: Session, user_id: str, *, login: str, github_user_id: str, token: str, scopes: str) -> None:
-    conn = get_connection(db, user_id) or GitHubConnection(user_id=user_id)
+    conn = get_connection(db, user_id)
+    if conn is not None and (old := token_of(conn)) != token:
+        revoke_token(db, old)  # else every reconnect leaves a live token behind (see revoke_token)
+    conn = conn or GitHubConnection(user_id=user_id)
+    clear_rejected(user_id)
     conn.github_login, conn.github_user_id = login[:100], github_user_id[:40]
     conn.token_encrypted, conn.scopes = encrypt_secret(token), scopes[:255]
     db.add(conn)
@@ -123,6 +128,62 @@ def token_rejected(token: str) -> bool | None:
     except GitHubError:
         return None
     return status == 401
+
+
+def revoke_token(db: Session, token: str) -> bool:
+    """Deletes one OAuth token at GitHub (best effort). GitHub keeps at most 10 tokens per user, OAuth app and
+    scope set and silently revokes the oldest beyond that, so tokens left behind by reconnects (or by other
+    instances sharing the OAuth app) end up revoking the one Deployer uses."""
+    app = oauth_app(db, "github")
+    if not (app.client_id and app.client_secret and token):
+        return False
+    return _revoke(app.client_id, app.client_secret, token) in (204, 404)
+
+
+def _revoke(client_id: str, client_secret: str, token: str) -> int | None:
+    """`DELETE /applications/{client_id}/token` (basic auth with the OAuth app): GitHub's status, None when
+    unreachable. Tests replace it (conftest)."""
+    try:
+        with httpx.Client(timeout=HTTP_TIMEOUT) as client:
+            resp = client.request(
+                "DELETE",
+                f"{API}/applications/{quote(client_id)}/token",
+                auth=(client_id, client_secret),
+                headers={"Accept": "application/vnd.github+json", "User-Agent": "Deployer"},
+                json={"access_token": token},
+            )
+    except httpx.HTTPError as exc:
+        log.warning("GitHub token revoke failed: %s", type(exc).__name__)
+        return None
+    return resp.status_code
+
+
+def note_rejected(db: Session | None, user_id: str) -> None:
+    """Records the first time GitHub refuses a user's saved token: a warning in the log, an audit row (own
+    session: callers such as detect never commit) and an open alert (alerts.py) until the user reconnects.
+    Later refusals add nothing."""
+    from app.db import get_sessionmaker
+    from app.redis_client import get_redis
+    from app.services import audit
+
+    try:
+        first = get_redis().set(REJECTED_KEY + user_id, utcnow().isoformat(), nx=True)
+    except Exception:  # noqa: BLE001 - Redis down: still log it, never block the caller
+        first = True
+    if first:
+        log.warning("GitHub rejected the saved GitHub connection of user %s", user_id)
+        with get_sessionmaker()() as own:
+            audit.record(own, "github.token_rejected", user_id=user_id)
+            own.commit()
+
+
+def clear_rejected(user_id: str) -> None:
+    from app.redis_client import get_redis
+
+    try:
+        get_redis().delete(REJECTED_KEY + user_id)
+    except Exception:  # noqa: BLE001
+        log.debug("could not clear the GitHub rejection flag", exc_info=True)
 
 
 def apps_using(db: Session, user_id: str) -> int:
@@ -178,10 +239,18 @@ def list_repos(token: str, q: str = "", page: int = 1) -> list[dict]:
     return out
 
 
-def _read_repo(owner: str, repo: str, branch: str | None, token: str | None) -> tuple[dict, str, list[str], dict]:
-    """(repo info, branch, tree paths, {path: text}) read through the API."""
+def _read_repo(
+    owner: str, repo: str, branch: str | None, token: str | None, on_rejected=None
+) -> tuple[dict, str, list[str], dict]:
+    """(repo info, branch, tree paths, {path: text}) read through the API. A token GitHub refuses (401) is
+    reported through `on_rejected` and dropped, so public repositories still read anonymously."""
     base = f"/repos/{quote(owner)}/{quote(repo)}"
     status, info = _api("GET", base, token=token)
+    if status == 401 and token:
+        if on_rejected:
+            on_rejected()
+        token = None
+        status, info = _api("GET", base)
     if status in (401, 403, 404) and not (status == 403 and "rate limit" in _message(status, info).lower()):
         raise ApiError(422, "repo_not_accessible", NOT_ACCESSIBLE)
     if status != 200 or not isinstance(info, dict):
@@ -223,11 +292,13 @@ def detect_draft(db: Session, user_id: str, repo_url: str, branch: str | None) -
     user = db.get(User, user_id)
     app_cfg = github_app.config(db) if user is not None and user.is_instance_owner else None
     token = github_app.repo_token(db, repo_url) if app_cfg else None
+    on_rejected = None
     if token is None:
         conn = get_connection(db, user_id)
         token = token_of(conn) if conn else None
+        on_rejected = (lambda: note_rejected(db, user_id)) if conn else None
     try:
-        info, ref, paths, files = _read_repo(parsed[0], parsed[1], branch, token)
+        info, ref, paths, files = _read_repo(parsed[0], parsed[1], branch, token, on_rejected)
     except GitHubError as exc:
         raise ApiError(502, "github_error", exc.message) from exc
     except ApiError as exc:

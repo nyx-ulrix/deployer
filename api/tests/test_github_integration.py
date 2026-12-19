@@ -127,7 +127,7 @@ def test_connect_stores_encrypted_token_and_never_signs_in(client, owner, owner_
     assert "oauth_state_invalid" in again.headers["location"]
 
     gone = client.delete("/v1/integrations/github", headers=owner_headers).json()
-    assert gone["ok"] is True and "github.com/settings/applications" in gone["message"]
+    assert gone["ok"] is True and "revoked the token at GitHub" in gone["message"]
     assert client.get("/v1/integrations/github", headers=owner_headers).json()["connected"] is False
 
 
@@ -490,3 +490,59 @@ def test_failed_cloudflare_move_leaves_the_hook(client, env, gh, set_setting, db
     db.expire_all()
     app = db.get(App, app_id)
     assert app.github_hook_id == "7" and app.github_connection_user_id == env["dev_user"].id
+
+
+# --- a token GitHub rejects / revokes ------------------------------------------------------------
+
+
+def test_rejected_token_falls_back_to_anonymous_and_alerts_once(
+    client, env, gh, docker, set_setting, db, monkeypatch, fake_redis
+):
+    from app.models import AuditLog
+    from app.services import alerts
+
+    token = connect(db, env["dev_user"])
+    gh.routes[("POST", "/repos/acme/shop/hooks")] = (201, {"id": 123})
+    row = db.get(App, client.post(env["base"], json=BODY, headers=env["dev"]).json()["id"])
+
+    def refuses_the_token(method, path, *, token=None, params=None, json_body=None):
+        if token == rejected:
+            gh.calls.append((method, path, token, json_body, params))
+            return 401, {"message": "Bad credentials"}
+        return gh(method, path, token=token, params=params, json_body=json_body)
+
+    rejected = token
+    monkeypatch.setattr(github, "_api", refuses_the_token)
+
+    # Detect: the refused token is dropped and the public repository is read anonymously.
+    serve_repo(gh, "acme/site", {"index.html": "<h1>hi</h1>"}, private=False)
+    d = client.post(f"{env['base']}/detect", json={"repo_url": "https://github.com/acme/site"}, headers=env["dev"])
+    assert d.status_code == 200, d.text
+    assert [c[2] for c in gh.calls if c[1] == "/repos/acme/site"] == [token, None]
+
+    # Deploy: the clone goes out without the refused token (a public repository still clones).
+    for _ in range(2):
+        dep, _ = deployments.start_deployment(db, row, trigger="manual", user_id=None)
+        db.commit()
+        jobs.run_queued()
+    db.expire_all()
+    assert db.get(Deployment, dep.id).status == "live" and docker.tokens == [None, None]
+
+    # Logged once, and an open alert until the user reconnects.
+    rows = db.scalars(select(AuditLog).where(AuditLog.action == "github.token_rejected")).all()
+    assert [r.user_id for r in rows] == [env["dev_user"].id]
+    found = alerts.conditions(db, 0)
+    assert found[f"github_rejected:{env['dev_user'].id}"].alert == "github_connection_rejected"
+    assert env["dev_user"].email in found[f"github_rejected:{env['dev_user'].id}"].message
+
+    connect(db, env["dev_user"])
+    assert f"github_rejected:{env['dev_user'].id}" not in alerts.conditions(db, 0)
+
+
+def test_reconnect_and_disconnect_revoke_the_old_token(client, db, providers, github_revokes, owner_headers, owner):
+    first = connect(db, owner)
+    assert github_revokes == []
+    second = connect(db, owner)
+    assert github_revokes == [first]  # a reconnect never leaves the old token alive at GitHub
+    gone = client.delete("/v1/integrations/github", headers=owner_headers).json()
+    assert gone["ok"] is True and github_revokes == [first, second]

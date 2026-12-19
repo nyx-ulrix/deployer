@@ -258,6 +258,24 @@ def _replica_rules(db: Session, out: dict[str, Condition]) -> None:
         )
 
 
+def _github_rule(db: Session, out: dict[str, Condition]) -> None:
+    from app.models import User
+    from app.services.github import REJECTED_KEY
+
+    for key in get_redis().scan_iter(REJECTED_KEY + "*"):
+        user_id = key.decode() if isinstance(key, bytes) else key
+        user_id = user_id.removeprefix(REJECTED_KEY)
+        user = db.get(User, user_id)
+        who = user.email if user else "a user"
+        out[f"github_rejected:{user_id}"] = Condition(
+            "github_connection_rejected",
+            "warning",
+            f"GitHub no longer accepts the GitHub connection of {who} (revoked or replaced). Public repositories "
+            "still deploy; private ones need a reconnect, or set up the GitHub App (Account settings) so clones "
+            "never depend on it",
+        )
+
+
 def conditions(db: Session, now: float) -> dict[str, Condition]:
     out: dict[str, Condition] = {}
     for rule in (
@@ -268,6 +286,7 @@ def conditions(db: Session, now: float) -> dict[str, Condition]:
         lambda: _tunnel_rule(db, out),
         lambda: _cloud_cleanup_rule(db, out),
         lambda: _replica_rules(db, out),
+        lambda: _github_rule(db, out),
     ):
         try:
             rule()

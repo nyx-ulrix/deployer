@@ -142,6 +142,21 @@ def _clean_state(_schema, fake_redis):
 
 
 @pytest.fixture(autouse=True)
+def github_revokes(monkeypatch):
+    """Tokens Deployer revokes at GitHub (github._revoke never reaches the network in tests)."""
+    from app.services import github
+
+    revoked: list[str] = []
+
+    def fake(client_id, client_secret, token):
+        revoked.append(token)
+        return 204
+
+    monkeypatch.setattr(github, "_revoke", fake)
+    return revoked
+
+
+@pytest.fixture(autouse=True)
 def _no_dns(monkeypatch):
     # A-114's internal-network check resolves data source hosts; tests never touch real DNS.
     from app.routers import data_sources

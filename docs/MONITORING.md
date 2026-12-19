@@ -44,6 +44,7 @@ The worker that leads the scheduler evaluates these rules once a minute. A condi
 | `backup_verify_failed` | the latest restore test (`backup.verify`) of a database's backups failed; resolves when a later one passes (retried daily) | critical |
 | `cloud_cleanup_failed` | removing what a deleted project left in a cloud account (`cloud=delete`, [CLOUD.md](CLOUD.md) "C2-5") failed in the last 7 days; the message names what to delete in the AWS / Firebase console, or it stays billed | critical |
 | `tunnel_down` | remote access is on but the Cloudflare connector has not been running for 5 minutes | critical |
+| `github_connection_rejected` | GitHub refuses a user's saved GitHub connection (revoked or replaced); clears on reconnect | warning |
 | `replica_error` / `replica_lag` | a co-host database copy in `error` (critical), or a syncing copy more than 10 minutes behind (warning); a co-hosted app copy that `failed` (warning) | as noted |
 
 Alert state lives in Redis (`alerts:state`, with `first_seen`, `last_seen`, `opened_at`). The owner
