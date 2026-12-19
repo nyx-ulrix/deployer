@@ -452,6 +452,14 @@ def verify_signature(secret: str, body: bytes, header: str | None) -> bool:
     return hmac.compare_digest(header[len("sha256=") :].strip().lower(), digest)
 
 
+def _claim_push(app_id: str, sha: str) -> bool:
+    """False when this push was already taken by another delivery (atomic, across transactions)."""
+    try:
+        return bool(get_redis().set(f"push:{app_id}:{sha}", "1", nx=True, ex=PUSH_DEDUPE_MIN * 60))
+    except Exception:  # noqa: BLE001 - without Redis the DB check still dedupes sequential deliveries
+        return True
+
+
 def handle_push(db: Session, app: App, payload: dict) -> tuple[Deployment | None, Job | None]:
     """A `push` event: (deployment, job) for the app's branch, (None, None) when ignored. A push
     while a deployment is still queued replaces its commit instead of adding another."""
@@ -461,6 +469,8 @@ def handle_push(db: Session, app: App, payload: dict) -> tuple[Deployment | None
         return None, None
     sha = str(payload.get("after") or "").lower()
     sha = sha if re.fullmatch(r"[0-9a-f]{40}", sha) else None  # it reaches `git fetch` argv: hex only
+    if sha and not _claim_push(app.id, sha):  # both deliveries at once: the DB check below can't see the other
+        return None, None
     if sha and db.scalar(  # the same push through the repo's webhook and the GitHub App's
         select(Deployment.id).where(
             Deployment.app_id == app.id,
@@ -1075,6 +1085,7 @@ def _job_deploy(ctx: jobs.JobContext) -> dict:
     workdir = tempfile.mkdtemp(prefix="deployer-build-", dir=get_settings().app_build_dir or None)
     new_container: str | None = None
     built: str | None = None  # the image this run builds, removed again if it never goes live
+    routing = False
     cancel_token = cancel_check.set(ctx.cancelled)  # a cancel stops the running clone/build/push too
     try:
         try:
@@ -1139,6 +1150,7 @@ def _job_deploy(ctx: jobs.JobContext) -> dict:
             ctx.check_cancelled()
             ctx.progress(0.85, "Routing", force=True)
             log_.step("Routing")
+            routing = True
             with factory() as db:
                 app_row = db.get(App, app.id)
                 dep_row = db.get(Deployment, dep.id)
@@ -1183,6 +1195,8 @@ def _job_deploy(ctx: jobs.JobContext) -> dict:
         log_.write(f"ERROR: {message}")
         if new_container:
             cli.remove_container(new_container)
+            if routing:  # the route may already point at the container just removed
+                _reroute_live(factory, cli, app.id)
         _update(factory, dep.id, status="failed", error=message, finished_at=utcnow())
         if built:
             _drop_build(factory, cli, dep.id, built, log_)
@@ -1196,6 +1210,17 @@ def _job_deploy(ctx: jobs.JobContext) -> dict:
         except Exception:  # noqa: BLE001 - the scheduler sweep retries
             log.exception("could not start the next deployment of app %s", app.id)
     return {"deployment_id": dep.id, "status": "live"}
+
+
+def _reroute_live(factory: jobs.SessionFactory, cli: DockerCli, app_id: str) -> None:
+    try:
+        with factory() as db:
+            app = db.get(App, app_id)
+            live = db.get(Deployment, app.live_deployment_id) if app and app.live_deployment_id else None
+            if app is not None:
+                route_app(cli, db, app, live if live and live.status == "live" else None)
+    except Exception:  # noqa: BLE001 - the failure itself is what gets reported
+        log.exception("could not route app %s back to its live deployment", app_id)
 
 
 @jobs.job_handler("app.route")

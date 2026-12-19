@@ -738,3 +738,31 @@ def test_build_log_goes_live_through_redis_and_saves_the_row_rarely(db, fake_red
     assert fake_redis.get(deployments.live_log_key(dep.id)) is None
     db.expire_all()
     assert db.get(Deployment, dep.id).log == live
+
+
+def test_failed_promotion_routes_back_to_live_and_push_claimed_once(db, docker, project, monkeypatch):
+    app = make_app(db, project, "Gw")
+    dep, _ = deployments.start_deployment(db, app, trigger="manual", user_id=None)
+    db.commit()
+    jobs.run_queued()
+    db.expire_all()
+    live = db.get(Deployment, dep.id)
+    assert live.status == "live"
+
+    real = deployments.route_app
+
+    def route_then_conflict(cli, db_, app_, dep_):  # the route is written, then the commit loses a race
+        real(cli, db_, app_, dep_)
+        if dep_ is not None and dep_.id != live.id:
+            raise RuntimeError("Record has changed since last read in table 'apps'")
+
+    monkeypatch.setattr(deployments, "route_app", route_then_conflict)
+    dep2, _ = deployments.start_deployment(db, app, trigger="webhook", user_id=None)
+    db.commit()
+    jobs.run_queued()
+    db.expire_all()
+    assert db.get(Deployment, dep2.id).status == "failed"
+    assert f"{live.container_name}:3000" in caddy_file(app)
+
+    sha = "a" * 40
+    assert deployments._claim_push(app.id, sha) and not deployments._claim_push(app.id, sha)
