@@ -228,10 +228,20 @@ class DockerCli:
             self._run(["docker", "rmi", "-f", remote, local_tag], env=env, check=False)
 
     def run_container(
-        self, name: str, image: str, *, labels: dict[str, str], env: dict[str, str], memory: str | None = None
+        self,
+        name: str,
+        image: str,
+        *,
+        labels: dict[str, str],
+        env: dict[str, str],
+        memory: str | None = None,
+        volume: tuple[str, str] | None = None,
+        clean_tmp: bool = False,
     ) -> None:
         """Starts a detached app container. Env values are passed through the process environment
-        (`-e KEY` without a value) so they never appear in argv; `reserved_env` names are dropped."""
+        (`-e KEY` without a value) so they never appear in argv; `reserved_env` names are dropped.
+        `volume` (name, path): the app's own disk (`DEPLOYER_DISK`). `clean_tmp`: /tmp is a fresh tmpfs on
+        every start, so lock files (an X server's, a pid file) never survive a stop / start."""
         s = get_settings()
         args = [
             "docker",
@@ -267,6 +277,10 @@ class DockerCli:
         ]
         for key, value in labels.items():
             args += ["--label", f"{key}={value}"]
+        if volume:
+            args += ["--mount", f"type=volume,source={volume[0]},target={volume[1]}"]
+        if clean_tmp:
+            args += ["--tmpfs", "/tmp:rw,exec,nosuid,size=256m,mode=1777"]
         dropped = [k for k in env if reserved_env(k)]
         if dropped:
             log.warning("not passing reserved variables %s to %s", ", ".join(dropped), name)
@@ -275,6 +289,9 @@ class DockerCli:
             args += ["-e", key]
         args.append(image)
         self._run(args, env={**os.environ, **env})
+
+    def volume_exists(self, name: str) -> bool:
+        return self._run(["docker", "volume", "inspect", name], check=False) != ""
 
     def network_connect(self, network: str, container: str) -> None:
         """Joins a running container to a second network (apps with database access)."""

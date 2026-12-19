@@ -858,6 +858,39 @@ def app_memory(app: App) -> str | None:
     return f"{min(size, ceiling)}m"
 
 
+def _on_demand(app: App) -> bool:
+    from app.services import ondemand  # it imports this module
+
+    return ondemand.is_on_demand(app)
+
+
+DISK_PATH = re.compile(r"^/[A-Za-z0-9._/-]{1,200}$")
+
+
+def disk_volume(app: App) -> str:
+    """The Docker volume an app's `DEPLOYER_DISK` mounts: named after the app, so an app can only ever get
+    its own. The instance owner creates it (a fixed-size filesystem, docs/DEPLOYMENTS.md "App disks")."""
+    return f"deployer-disk-{app.id}"
+
+
+def app_disk(cli: DockerCli, app: App) -> tuple[str, str] | None:
+    """(volume, path) for `DEPLOYER_DISK=<path>`; None without it. Fails the deploy when the path is not
+    absolute or the owner has not created the volume yet (an app must never write its data to the
+    container layer believing it is capped)."""
+    path = env_of(app).get("DEPLOYER_DISK", "").strip()
+    if not path:
+        return None
+    if not DISK_PATH.match(path) or ".." in path.split("/") or path in ("/", "/proc", "/sys", "/dev"):
+        raise jobs.JobError(f"DEPLOYER_DISK must be an absolute folder such as /data, not {path!r}")
+    name = disk_volume(app)
+    if not cli.volume_exists(name):
+        raise jobs.JobError(
+            f"DEPLOYER_DISK is set but the volume {name} doesn't exist yet: the instance owner creates it "
+            '(docs/DEPLOYMENTS.md, "App disks")'
+        )
+    return name, path
+
+
 def build_image(
     cli: DockerCli,
     workdir: str,
@@ -1077,6 +1110,9 @@ def _job_deploy(ctx: jobs.JobContext) -> dict:
                 log_.write(note)
             if db_env:
                 log_.write("Database variables: " + ", ".join(sorted(db_env)))
+            disk = app_disk(cli, app)
+            if disk:
+                log_.write(f"App disk: volume {disk[0]} at {disk[1]}")
             cli.remove_container(name)  # a stale container of the same name from an interrupted run
             cli.run_container(
                 name,
@@ -1084,6 +1120,8 @@ def _job_deploy(ctx: jobs.JobContext) -> dict:
                 labels={"deployer.app": app.id, "deployer.deployment": dep.id},
                 env=env,
                 memory=app_memory(app),
+                volume=disk,
+                clean_tmp=_on_demand(app),
             )
             new_container = name
             if app.database_access:

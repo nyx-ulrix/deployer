@@ -180,3 +180,34 @@ def test_app_memory_and_dockerfile_path(db, project, tmp_path, monkeypatch):
     assert built[0].endswith("all.Dockerfile")
     with pytest.raises(jobs.JobError):
         d.build_image(Cli(), str(tmp_path), str(checkout), ".", None, "t", print, "../../etc/passwd")
+
+
+def test_app_disk_and_clean_tmp(db, docker, project):
+    app = make_app(db, project, "Hub", env={"DEPLOYER_DISK": "/data"})
+    dep, _ = deployments.start_deployment(db, app, trigger="manual", user_id=None)
+    db.commit()
+    jobs.run_queued()
+    db.expire_all()
+    failed = db.get(Deployment, dep.id)
+    assert failed.status == "failed" and f"deployer-disk-{app.id}" in failed.error  # owner hasn't made it yet
+
+    docker.volumes = {f"deployer-disk-{app.id}"}
+    deployments.set_env(app, {"DEPLOYER_DISK": "/data", **OD})
+    db.commit()
+    dep, _ = deployments.start_deployment(db, app, trigger="manual", user_id=None)
+    db.commit()
+    jobs.run_queued()
+    db.expire_all()
+    c = docker.containers[db.get(Deployment, dep.id).container_name]
+    assert c["volume"] == (f"deployer-disk-{app.id}", "/data") and c["clean_tmp"] is True
+
+    for bad in ("data", "/", "/a/../etc"):
+        deployments.set_env(app, {"DEPLOYER_DISK": bad})
+        db.commit()
+        dep, _ = deployments.start_deployment(db, app, trigger="manual", user_id=None)
+        db.commit()
+        jobs.run_queued()
+        db.expire_all()
+        assert "absolute folder" in db.get(Deployment, dep.id).error
+    plain, name = live_app(db, project, "Plain", env={"DEPLOYER_ALWAYS_ON": "1"})
+    assert docker.containers[name]["clean_tmp"] is False and docker.containers[name]["volume"] is None
