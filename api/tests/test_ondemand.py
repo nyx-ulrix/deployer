@@ -20,7 +20,12 @@ class Clock:
         return self.t
 
 
+OD = {"DEPLOYER_ON_DEMAND": "1"}
+
+
 def live_app(db, project, name, **kw):
+    if kw.get("preset") != "static":
+        kw["env"] = {**OD, **kw.get("env", {})}
     app = make_app(db, project, name, **kw)
     deployments.start_deployment(db, app, trigger="manual", user_id=None)
     db.commit()
@@ -37,6 +42,32 @@ def test_route_sends_stopped_app_to_wake_page(db, docker, project):
     assert "handle_errors" not in (deployments.apps_dir() / f"{site.id}.caddy").read_text()
     pinned, _ = live_app(db, project, "Bot", env={"DEPLOYER_ALWAYS_ON": "1"})
     assert "handle_errors" not in (deployments.apps_dir() / f"{pinned.id}.caddy").read_text()
+    plain = make_app(db, project, "Plain")  # no DEPLOYER_ON_DEMAND: runs all the time
+    deployments.start_deployment(db, plain, trigger="manual", user_id=None)
+    db.commit()
+    jobs.run_queued()
+    assert "handle_errors" not in (deployments.apps_dir() / f"{plain.id}.caddy").read_text()
+
+
+def test_apps_without_on_demand_never_stop_and_restart_after_update(db, docker, project):
+    clock = Clock()
+    mgr = ondemand.Manager(docker, jobs.get_sessionmaker(), clock=clock)
+    old = make_app(db, project, "Old")  # an app from before on demand existed
+    deployments.start_deployment(db, old, trigger="manual", user_id=None)
+    db.commit()
+    jobs.run_queued()
+    db.refresh(old)
+    name = db.get(Deployment, old.live_deployment_id).container_name
+    demo, nd = live_app(db, project, "Demo")
+    assert mgr.stop_idle() == []
+    clock.t += 11 * 60
+    assert mgr.stop_idle() == [nd]  # only the opted-in demo stops
+    assert docker.containers[name].get("running", True)
+    # An older version stopped it as idle: the worker starts it again, and leaves the demo alone.
+    docker.stop_container(name)
+    assert ondemand.resume_always_on(docker, jobs.get_sessionmaker()) == [name]
+    assert docker.containers[name]["running"] and not docker.containers[nd]["running"]
+    assert any("runs all the time" in line for line in deployments.runtime_logs(old, 50))
 
 
 def test_idle_stop_wake_and_cap(db, docker, project, monkeypatch):

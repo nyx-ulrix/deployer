@@ -65,7 +65,10 @@ GitHub push ──webhook──▶ api ──job app.deploy──▶ worker (roo
 ## On-demand apps (start on visit, stop when idle)
 
 Built for a low-power PC that hosts many demos: a **server app** (preset `node`, `python` or
-`dockerfile`, target `local`) runs only while people use it. Static sites (preset `static`, Unity
+`dockerfile`, target `local`) with the variable `DEPLOYER_ON_DEMAND=1` runs only while people use it.
+It is opt-in: every other app runs all the time, is never stopped and never counts toward the cap (in
+0.1.6–0.1.10 it was the default, which also stopped apps that had always run; since 0.1.11 the worker
+starts any such stopped container again when it starts). Static sites (preset `static`, Unity
 WebGL builds included) stay up: their nginx container needs a few MB, so they never count.
 
 ```text
@@ -98,7 +101,8 @@ worker "on-demand" loop ─ pops the start queue → `docker start` (cap checked
 | `ONDEMAND_MAX_RUNNING` | `5` | on-demand apps running at once |
 | `ONDEMAND_IDLE_MINUTES` | `10` | minutes without traffic before an app stops |
 | `ONDEMAND_PORTFOLIO_URL` | empty | a link shown on the "starting" and "slots full" pages |
-| app variable `DEPLOYER_ALWAYS_ON=1` | – | this app is never stopped and doesn't count (bots, webhooks, cron) |
+| app variable `DEPLOYER_ON_DEMAND=1` | – | this app starts on visit and stops when idle (demos) |
+| app variable `DEPLOYER_ALWAYS_ON=1` | – | overrides `DEPLOYER_ON_DEMAND` (the default without either is always on) |
 
 Co-hosted apps and cloud targets are never on demand. Keep each app small: `APP_MEM_LIMIT` (default
 512m) caps every container, so the cap bounds the worst case at `ONDEMAND_MAX_RUNNING × APP_MEM_LIMIT`.
