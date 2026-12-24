@@ -178,8 +178,6 @@ Rules that tests enforce, so they are easy to trip over:
   statement goes into the policy for its purpose (comments in `api/app/services/cloud.py`).
 - **MCP:** every tool needs at least the role of the REST route it wraps.
 
-Commit messages carry no attribution or co-author lines.
-
 ### For AI agents
 
 - The `deploy-website` skill teaches an agent to use Deployer and always to ask which platform to
