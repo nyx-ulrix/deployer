@@ -1,7 +1,8 @@
 # Deployer — Architecture
 
 Deployer is an open-source, self-hosted backend + deployment platform (think Supabase + Vercel)
-designed to run on an ordinary — even old — Windows PC. Every installation is fully independent:
+designed to run on an ordinary — even old — Windows PC or Linux server. The reasons behind the main
+choices are in [DECISIONS.md](DECISIONS.md). Every installation is fully independent:
 it ships with **no** API keys, OAuth apps or accounts belonging to the Deployer authors. The person
 who installs it creates their own (optional) Google/GitHub OAuth apps through the setup wizard, and
 every password/secret is generated locally at install time.
@@ -207,10 +208,11 @@ Source of truth: `api/app/models.py`.
 | `user_identities` | linked Google/GitHub identities (`provider`, `provider_user_id`) |
 | `refresh_tokens` | hashed rotating refresh tokens, grouped by `family_id` for reuse detection |
 | `cli_tokens`, `cli_logins` | hashed `deployer login` tokens per user, and the pending code approvals that issue them ([CLI.md](CLI.md)) |
+| `cli_inputs` | forms the command line asks its user to fill in the dashboard, such as a secret ([CLI.md](CLI.md)) |
 | `projects` | a project groups data sources, members, API keys and apps (deployments) |
 | `project_members` | `owner` / `admin` / `developer` / `viewer` |
 | `project_invites` | hashed single-use invite tokens (optional email lock) |
-| `data_sources` | SQL and/or NoSQL databases attached to a project — `managed` (on this host) or `external` (e.g. Atlas, remote MySQL/Postgres, or AWS RDS / DynamoDB tables / a Firebase project's Firestore or Realtime Database, or a Firebase project's Firestore database in the user's account with `cloud_connection_id` / `cloud_state`); connection config encrypted |
+| `data_sources` | SQL and/or NoSQL databases attached to a project — `managed` (on this host) or `external` (e.g. Atlas, remote MySQL/Postgres, or AWS RDS / DynamoDB tables or a Firebase project's Firestore or Realtime Database in the user's account, with `cloud_connection_id` / `cloud_state`); connection config encrypted |
 | `schema_links` | user-declared relationships, incl. **cross-database** links (SQL column ↔ Mongo field) |
 | `api_keys` | hashed per-project keys (`anon` / `service`) |
 | `audit_logs` | security-relevant events (owner: `GET /instance/audit`; pruned after 90 days) |

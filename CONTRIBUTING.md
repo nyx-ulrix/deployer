@@ -1,6 +1,6 @@
 # Contributing to Deployer
 
-Thanks for helping! Deployer is built to run on ordinary Windows PCs owned by people who may not be
+Thanks for helping! Deployer is built to run on ordinary Windows PCs and Linux servers owned by people who may not be
 developers, so reliability, low resource use and clear error messages matter as much as features.
 
 ## Ground rules
@@ -25,7 +25,7 @@ developers, so reliability, low resource use and clear error messages matter as 
 
 ## Development setup
 
-See *Development* in [README.md](README.md). In short:
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). In short:
 
 ```bash
 cp deploy/.env.example deploy/.env

@@ -1,8 +1,8 @@
 # Backups, Versions & Recovery
 
 Every **managed** database (MariaDB or MongoDB, on the main server or a host device) is backed up
-automatically and can be restored to a saved **version** (snapshot) or to **any point in time**
-inside the recovery window. External databases (Atlas, remote MySQL/Postgres) are the provider's
+automatically and can be restored to a saved **version** (snapshot). With point-in-time recovery turned
+on, it can also be restored to **any point in time** inside the recovery window. External databases (Atlas, remote MySQL/Postgres) are the provider's
 responsibility; the dashboard says so.
 
 ## What gets protected

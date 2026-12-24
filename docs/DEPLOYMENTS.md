@@ -5,6 +5,53 @@ the same PC. This is the "Vercel half": a project gets **apps**; each app has **
 from a commit; the newest successful deployment is **live** behind Caddy. Nothing from the Deployer
 authors is involved: the user's own GitHub repository, their own PC, their own domain.
 
+## Deploy an app: step by step
+
+1. Project → **Deploys** → *New app* → **Connect GitHub** (once per user; needs the GitHub sign-in
+   app from [Google and GitHub sign-in](SETUP.md#google-and-github-sign-in-your-own-oauth-apps)), then pick a
+   repository - private ones included. Deployer reads it and fills in the preset (`static`, `node`,
+   `python` or `dockerfile`), build commands and the environment variable names from `.env.example`.
+2. Check the settings, fill in the environment values, optionally attach one of the project's API
+   keys (injected as `DEPLOYER_API_KEY` next to `DEPLOYER_URL` and `DEPLOYER_PROJECT_ID`), and click
+   **Create & deploy**. Deployer clones, builds (BuildKit) and starts the app; it is served on
+   `http://localhost:<port>` (ports 8100-8199, LAN when enabled) and on any hostname you add under
+   the app's **Domains** once Cloudflare is linked.
+3. **Push-to-deploy** needs a public address: GitHub cannot deliver webhooks to `localhost` or a
+   LAN address. Set one up under *Settings → Domains & remote access* (see
+   [Open it from any device](SETUP.md#4-open-it-from-any-device-with-your-own-domain)); Deployer then
+   adds the repository's push webhook for you, also for apps created before the public address
+   existed. Until then, deploy with **Deploy now** on the app page.
+
+Every push to the configured branch then becomes a deployment; a failed build or start leaves the
+previous one running, and older successful deployments can be rolled back to.
+
+Without the GitHub connection (no GitHub sign-in app, or a non-GitHub host), paste the repository
+URL instead (+ a fine-grained token with *Contents: read* for private repositories) and, once you
+have a public address, add the webhook by hand: copy its URL and secret from the app's **Settings**
+into the repository's *Settings → Webhooks* (content type `application/json`, just the push event). More: [Connect a Git repository](#connect-a-git-repository).
+
+To serve an app from the cloud instead (it keeps running when this PC is off), the instance owner
+connects an AWS or Firebase account under *Settings → Cloud accounts*, and a project admin picks the
+target under *Where should this run?* in the app's settings ([CLOUD.md](CLOUD.md)).
+
+## Recipes
+
+- **Host a demo that sleeps when nobody uses it.** Deploy any Node / Python / Dockerfile app with the
+  variable `DEPLOYER_ON_DEMAND=1`; apps without it run all the time. Set `ONDEMAND_PORTFOLIO_URL` in `.env` to link your other work from the waiting
+  pages, and `ONDEMAND_MAX_RUNNING` / `ONDEMAND_IDLE_MINUTES` to fit your machine.
+- **Keep an app always running** (a bot, a webhook receiver, a scheduler): that is the default; only
+  apps with `DEPLOYER_ON_DEMAND=1` stop when idle.
+- **Describe a repository once:** commit `deploy/deployer.json` (`type`, `build`, `start`, `env_needed`,
+  `byo_keys`...); *New app* and `deployer app create` then fill everything in from it.
+- **AI demos without paying for visitors:** list the AI keys under `byo_keys` and let the app ask
+  visitors for their own key in its UI. Deployer never pre-fills those names, so the owner's keys stay
+  out of public demos; non-AI config (a Supabase anon key, an OAuth client ID) stays in the app's
+  environment.
+- **Serve a Unity WebGL build:** `"type": "webgl"` with `"output"` pointing at the build folder; the
+  compressed `.br` / `.gz` files are served with the right headers, no decompression fallback needed.
+- **Deploy from a terminal or an AI agent:** `deployer login`, then `deployer app create <project>
+  --repo <url>` and `deployer deploy <app> --wait` ([CLI.md](CLI.md)).
+
 ## What runs where
 
 ```text
@@ -24,7 +71,8 @@ GitHub push ──webhook──▶ api ──job app.deploy──▶ worker (roo
   network (setting `app_network`, `deployer_apps`: only `caddy` and the worker share it, so an app
   can't reach the API, dashboard or tunnel directly; on startup the worker moves containers started
   by older versions off `deployer_public`), `--restart unless-stopped`, `--memory <APP_MEM_LIMIT, default 512m>`, `--cpus 1`,
-  `--pids-limit 256`, no privileges, no volumes. Images are tagged
+  `--pids-limit 256`, no privileges, no volumes (except an
+  [app disk](#app-disks-a-size-capped-data-folder) the owner created). Images are tagged
   `deployer-app/<app_id>:<deployment_id>`; the images of the last 5 live/superseded deployments
   per app are kept (the rollback targets), older ones removed. A failed or cancelled deployment's own
   image is removed when it ends (a failed rollback keeps the image it reused).

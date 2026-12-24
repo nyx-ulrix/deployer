@@ -1,12 +1,13 @@
 # Handover
 
-The state of Deployer as of 2026-10-06, for whoever picks it up next (a person or an AI agent). It
+The state of Deployer for whoever picks it up next. Most of this page was written for `v0.1.2`
+(2026-10-21); [Since v0.1.2](#since-v012) lists what changed up to `v0.1.13` (2026-12-20). It
 says what is built, how the owner's install runs, how to change and ship code safely, and what is
 still open. The specs in `docs/` stay the source of truth for each feature; this page points at them.
 
 ## What Deployer is
 
-A self-hosted Supabase + Vercel for old Windows PCs: projects with managed MariaDB / MongoDB
+A self-hosted Supabase + Vercel for old Windows PCs and Linux servers: projects with managed MariaDB / MongoDB
 databases, a data API with API keys, a SQL / Mongo query notebook, backups with point-in-time
 recovery, push-to-deploy websites from GitHub, co-hosting on other PCs, remote access through a
 Cloudflare tunnel, an MCP server for AI agents, and (optionally) hosting apps and databases on the
@@ -16,18 +17,30 @@ owner's own AWS / Firebase accounts so they stay up when the PC is off.
 - The owner's live instance: <https://deployer.liewjiaen.com> (Cloudflare tunnel to the owner's PC).
 - Stack: FastAPI + SQLAlchemy + Alembic (`api/`), React 19 + TypeScript + TanStack Query + Tailwind
   (`dashboard/`), PowerShell 5.1 installer and C# WinForms "Deployer Control" (`installer/`), docker
-  compose on a Docker Engine inside a WSL distro (`deploy/`).
+  compose on a Docker Engine inside a WSL distro or on a Linux server (`deploy/`), and a Bash installer
+  with a Python command line for Linux (`installer/`).
 
 ## Where things stand
 
 | | |
 |---|---|
-| Code on `main` | tagged `v0.1.2`; CI (including both `linux-installer` runs) and secret scan green |
-| Installed on the owner's PC | `03a6f00` files and images (updated 2026-10-06; backup in `C:\ProgramData\Deployer\backups\20261006-203226`). **Stopped** since `deployer stop` on 2026-10-09 16:39, by the owner's choice: https://deployer.liewjiaen.com shows Cloudflare error 1033 / 530 until `deployer start`. The sign-in task's loop still runs the previous code until the next sign-in: **sign out and back in (or restart) once** |
-| Database schema | Alembic head `0014` |
-| Releases | `v0.1.2` (latest), `v0.1.1` and `v0.1.0`, all 2026-10-21: `DeployerSetup.exe`, `deployer-deploy.zip`, `install.sh` and their `.sha256` files, and the `deployer-api` / `-dashboard` / `-tunnel` images on GHCR (`0.1.2` and `latest`), which are public (anonymous pulls answer 200), so installs pull them instead of building. Only `v0.1.2` finds the latest release on Linux (`install.sh` and `deployer update` without a ref; GitHub now answers compact JSON); the older two fall back to `main` there |
+| Code on `main` | tagged `v0.1.13` |
+| Installed on the owner's PC | On 2026-10-21 this was `03a6f00`, stopped by the owner. Run `deployer status` there for the current state |
+| Database schema | Alembic head `0017` |
+| Releases | `v0.1.13` is the latest ([all releases](https://github.com/nyx-ulrix/deployer/releases)). Each has `DeployerSetup.exe`, `deployer-deploy.zip`, `install.sh` and their `.sha256` files, and the `deployer-api` / `-dashboard` / `-tunnel` images on GHCR (the version number and `latest`), which are public (anonymous pulls answer 200), so installs pull them instead of building. Versions from `v0.1.2` find the latest release on Linux (`install.sh` and `deployer update` without a ref; GitHub now answers compact JSON); the older two fall back to `main` there |
 
-Work finished in the last stretch, newest first:
+### Since v0.1.2
+
+| Date | Change |
+|---|---|
+| 2026-10-26 / 27 | `deployer login` and the everyday command line, input requests answered from any device, and the client on Windows ([CLI.md](CLI.md)); one backup snapshot a day with point-in-time recovery opt-in ([BACKUPS.md](BACKUPS.md)) |
+| 2026-11-01 | GitHub App with one-hour, one-repository tokens ([DEPLOYMENTS.md](DEPLOYMENTS.md#github-app-private-repositories-no-stored-token)) |
+| 2026-12-18 / 19 | On-demand apps, `deploy/deployer.json` manifests, build-time public variables, WebGL files, per-app memory and Dockerfile choice ([DEPLOYMENTS.md](DEPLOYMENTS.md)) |
+| 2026-12-20 | On demand made opt-in, app disks, and webhook deliveries claimed once so one commit can't start two deploys |
+
+### Up to v0.1.2
+
+Newest first:
 
 1. **First releases** (2026-10-21): `v0.1.0`, `v0.1.1` (a post-release audit fix) and `v0.1.2` (the
    Linux latest-release lookup: GitHub's API now answers compact JSON). Getting `v0.1.0` out found the
@@ -43,8 +56,8 @@ Work finished in the last stretch, newest first:
    autostart is the systemd unit `deployer.service`, files live in `/opt/deployer`; the installer and
    `deployer update` turn managed MongoDB off where MongoDB 8 refuses the kernel. CI job
    `linux-installer` installs it on `ubuntu-22.04` and `ubuntu-latest` and runs every everyday
-   command, MCP calls, backup/restore, a self-replacing update and an uninstall. Audited by Fable 5.1
-   (five audits; every finding fixed).
+   command, MCP calls, backup/restore, a self-replacing update and an uninstall. It went through five
+   audits, and every finding was fixed.
 3. **Keep-alive hardening** (after a real outage on 2026-10-05/06, below): the sign-in task's loop
    retries a failed start or a failed `wsl.exe` launch (15 s, doubling up to 5 minutes) instead of
    exiting, starts the keep-alive before the containers, and the task repeats every 5 minutes as a
@@ -56,7 +69,7 @@ Work finished in the last stretch, newest first:
    permissions boundary on every role Deployer creates; the Deployer AWS policy split into
    `DeployerHosting`, `DeployerDatabases` and `DeployerRoles`; an optional NAT gateway for App Runner
    apps linked to RDS. Every billable action is off by default and needs `confirm_billing`.
-5. **Fable 5.1 vetting pass** over everything shipped after the audit. Its confirmed findings were
+5. **A vetting pass** over everything shipped after the audit. Its confirmed findings were
    fixed in the commits named `Fix V-01`, `Fix V-02` and `Fix V-04` to `Fix V-07` (V-03, MCP cloud
    tools skipping their routes' admin rule, was fixed in `8377c26`), and its smaller notes in
    `Fix L-01` to `Fix L-09` (several bundle more than one fix), each with `Follow-up` / `Audit fix`
@@ -64,8 +77,7 @@ Work finished in the last stretch, newest first:
 6. **Full codebase audit** ([AUDIT_REPORT.md](AUDIT_REPORT.md)): 198 findings, all ticked. The few
    that were only partly fixed, and the follow-ups that closed them, are noted under each item.
 
-Every change in those passes was built in its own git worktree, independently audited by a second
-model, and pushed only with the full API suite, the dashboard checks and CI green.
+Every change in those passes was built in its own git worktree, audited separately, and pushed only with the full API suite, the dashboard checks and CI green.
 
 ## The owner's PC
 
@@ -119,19 +131,19 @@ package was being serviced (a Windows update to build 26300 had just landed): at
 2026-10-06 09:11. Each time the old loop treated the failure as fatal and exited, so the site stayed
 down until the next sign-in (08:03 and 10:27). Separately, the old code started the keep-alive only
 after the health check, so WSL could idle the distro out during startup (13:44 that day). Both are
-fixed (item 1 above). If the site is down again: `deployer status`, then `logs\deployer.log` (look
+fixed (item 3 above). If the site is down again: `deployer status`, then `logs\deployer.log` (look
 for keep-alive lines), then `deployer start`.
 
 ## Working on the code
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md) and [CONTRIBUTING.md](../CONTRIBUTING.md) first; the README
-lists every spec.
+lists every spec, and [DECISIONS.md](DECISIONS.md) explains the main choices.
 
 | Part | Checks that must pass before a push |
 |---|---|
-| `api/` | `ruff format --check`, `ruff check`, `pytest` (about 950 unit tests on SQLite; the 25 in `tests/integration` skip locally unless their servers are configured) |
+| `api/` | `ruff format --check`, `ruff check`, `pytest` (about 1,050 unit tests on SQLite; those in `tests/integration` skip locally unless their servers are configured) |
 | `dashboard/` | `npm run lint`, `npm run typecheck`, `npx vitest run`, `npm run build` |
-| `installer/` | PowerShell parse + `Invoke-ScriptAnalyzer -Severity Error` + the 14 self-checking scripts in `installer/tests` (plain PowerShell, not Pester: `powershell -NoProfile -ExecutionPolicy Bypass -File installer\tests\<name>.tests.ps1`); `installer/windows/build.ps1` for the C# app |
+| `installer/` | PowerShell parse + `Invoke-ScriptAnalyzer -Severity Error` + the 15 self-checking scripts in `installer/tests` (plain PowerShell, not Pester: `powershell -NoProfile -ExecutionPolicy Bypass -File installer\tests\<name>.tests.ps1`); `installer/windows/build.ps1` for the C# app |
 | `installer/*.sh`, `deploy/mongodb/*.sh` | `bash -n` and `shellcheck -x -S warning` (the runner's older shellcheck reports info notes such as SC2015 that newer ones do not; only warnings fail). Never run `installer/deployer.sh` on the owner's Windows PC: Windows 11 has its own `sudo`, which the script calls to re-run itself |
 
 CI (`.github/workflows/ci.yml`) runs all of that, builds the images, and in the integration job runs
@@ -166,7 +178,7 @@ Rules that tests enforce, so they are easy to trip over:
   statement goes into the policy for its purpose (comments in `api/app/services/cloud.py`).
 - **MCP:** every tool needs at least the role of the REST route it wraps.
 
-The owner prefers commit messages without attribution or co-author lines.
+Commit messages carry no attribution or co-author lines.
 
 ### For AI agents
 
@@ -182,9 +194,8 @@ The owner prefers commit messages without attribution or co-author lines.
 
 ### Needs the owner
 
-- Sign out and back in (or restart) once, so the sign-in task runs the new keep-alive loop and the
-  5-minute watchdog starts.
-- Start the PC's Deployer again when wanted: `deployer start` (stopped since 2026-10-09).
+- On a PC updated from before 2026-10-06: sign out and back in (or restart) once, so the sign-in task runs
+  the new keep-alive loop and the 5-minute watchdog starts.
 - Google sign-in for other people: publish the Google OAuth app, or add test users.
 - Try the cloud features against real accounts: attach the three AWS policies to a dedicated IAM user
   (Settings -> Cloud accounts shows them), connect a Firebase project, then deploy one small site and

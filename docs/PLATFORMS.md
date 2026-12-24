@@ -79,7 +79,7 @@ From `api/app/services/instance_settings.py` (`SECRET_KEYS`), `api/app/models.py
 
 Almost every key you paste into Deployer is stored in its own database (MariaDB), scrambled with one
 master key that lives only in the `.env` file on the PC. Without that `.env` file the stored keys
-cannot be read back, which is why the README says to keep a copy of it. The only secrets kept on
+cannot be read back, which is why the setup guide says to keep a copy of it. The only secrets kept on
 GitHub are for signing the installer, and only if you choose to sign it.
 
 ## The Windows PC
@@ -472,8 +472,8 @@ owner only, under *Settings -> Cloud accounts*.
 
 ## For developers
 
-What you need to work on this repository (see [CONTRIBUTING.md](../CONTRIBUTING.md) and the README's
-"Development" section):
+What you need to work on this repository (see [CONTRIBUTING.md](../CONTRIBUTING.md) and
+[DEVELOPMENT.md](DEVELOPMENT.md)):
 
 | Tool | Version | Used for |
 |---|---|---|

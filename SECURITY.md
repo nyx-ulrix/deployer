@@ -26,7 +26,8 @@ Security fixes are made for the latest release. Update with `deployer update`.
   Anyone who can run code in the worker is root on the Docker engine (and on the WSL2 VM). The API
   container has no socket and stays unprivileged; only project developers can create apps, and their
   build commands run inside BuildKit / the app container, never in the worker process. Deployed app
-  containers get no volumes, no extra capabilities, `no-new-privileges`, memory / CPU / pid limits and
+  containers get no volumes (except an app's own size-capped disk, which only the instance owner can create on
+  the server), no extra capabilities, `no-new-privileges`, memory / CPU / pid limits and
   are reachable only through Caddy's per-app port and the app's hostnames. They run on their own
   `apps` network, shared only with Caddy and the worker, so they cannot call the API directly (only
   through Caddy, like any other client). They can reach Caddy's internal `:8081` listener too, but
@@ -127,8 +128,9 @@ Security fixes are made for the latest release. Update with `deployer update`.
   with the Firebase connection's service-account token (requests only go to `firestore.googleapis.com`,
   every id in a path is percent-encoded and the path checked, so a document id can't redirect a call); the
   service account needs only Cloud Datastore User (documents, not databases or rules). A source reaches one
-  database; viewers may only run `query` / `count` / `get` in the console. Deployer never creates, deletes or
-  changes a Firestore database or its security rules. Cloud Run apps get no key: they use their own service
+  database; viewers may only run `query` / `count` / `get` in the console. Deployer never
+  changes a Firestore database's security rules. Creating, backing up, recovering or deleting a Firestore database is a
+  separate admin action that needs extra Google roles and explicit confirmation ([docs/CLOUD.md](docs/CLOUD.md)). Cloud Run apps get no key: they use their own service
   account, to which the owner grants Cloud Datastore User (Deployer cannot grant IAM roles).
   Realtime Databases ("C2-4") hold no credential either: Deployer calls the database's REST API with a token
   for the `firebase.database` scope, sent only to a URL that matches a Firebase database host
