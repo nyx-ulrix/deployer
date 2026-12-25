@@ -25,7 +25,7 @@ owner's own AWS / Firebase accounts so they stay up when the PC is off.
 | | |
 |---|---|
 | Code on `main` | tagged `v0.1.13` |
-| Installed on the owner's PC | On 2026-10-21 this was `03a6f00`, stopped by the owner. Run `deployer status` there for the current state |
+| Installed on the owner's PC | On 2026-10-21 this was `4f2cc41`, stopped by the owner. Run `deployer status` there for the current state |
 | Database schema | Alembic head `0017` |
 | Releases | `v0.1.13` is the latest ([all releases](https://github.com/nyx-ulrix/deployer/releases)). Each has `DeployerSetup.exe`, `deployer-deploy.zip`, `install.sh` and their `.sha256` files, and the `deployer-api` / `-dashboard` / `-tunnel` images on GHCR (the version number and `latest`), which are public (anonymous pulls answer 200), so installs pull them instead of building. Versions from `v0.1.2` find the latest release on Linux (`install.sh` and `deployer update` without a ref; GitHub now answers compact JSON); the older two fall back to `main` there |
 
@@ -71,7 +71,7 @@ Newest first:
    apps linked to RDS. Every billable action is off by default and needs `confirm_billing`.
 5. **A vetting pass** over everything shipped after the audit. Its confirmed findings were
    fixed in the commits named `Fix V-01`, `Fix V-02` and `Fix V-04` to `Fix V-07` (V-03, MCP cloud
-   tools skipping their routes' admin rule, was fixed in `8377c26`), and its smaller notes in
+   tools skipping their routes' admin rule, was fixed in `bce3f5f`), and its smaller notes in
    `Fix L-01` to `Fix L-09` (several bundle more than one fix), each with `Follow-up` / `Audit fix`
    commits. There is no written vetting report in the repo; the commit messages are the record.
 6. **Full codebase audit** ([AUDIT_REPORT.md](AUDIT_REPORT.md)): 198 findings, all ticked. The few
@@ -115,7 +115,7 @@ Every change in those passes was built in its own git worktree, audited separate
    commit that is still in CI (with no release, a bare update takes the tip of `main`).
 3. Check: `deployer status`; the dashboard on `http://localhost:8080` and the public URL; the
    `migrate` container exited 0; `Get-ScheduledTask Deployer` still has the 5-minute repetition.
-4. `deployer update` runs the installed (old) script. Installs at `a37f5b1` or later (the owner's PC
+4. `deployer update` runs the installed (old) script. Installs at `1b3c0a2` or later (the owner's PC
    now) re-register the sign-in task themselves; after an update from an older install, run
    `deployer autostart on` once. Either way, a changed sign-in loop and the 5-minute repeat only take
    effect at the next sign-in.
