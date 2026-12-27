@@ -70,8 +70,8 @@ GitHub push ──webhook──▶ api ──job app.deploy──▶ worker (roo
   `deployer.app=<app_id>` and `deployer.deployment=<deployment_id>`, attached to the compose `apps`
   network (setting `app_network`, `deployer_apps`: only `caddy` and the worker share it, so an app
   can't reach the API, dashboard or tunnel directly; on startup the worker moves containers started
-  by older versions off `deployer_public`), `--restart unless-stopped`, `--memory <APP_MEM_LIMIT, default 512m>`, `--cpus 1`,
-  `--pids-limit 256`, no privileges, no volumes (except an
+  by older versions off `deployer_public`), `--restart unless-stopped`, `--memory <APP_MEM_LIMIT, default 512m>`, `--cpus <APP_CPU_LIMIT, default 1>`,
+  `--pids-limit <APP_PIDS_LIMIT, default 512>`, no privileges, no volumes (except an
   [app disk](#app-disks-a-size-capped-data-folder) the owner created). Images are tagged
   `deployer-app/<app_id>:<deployment_id>`; the images of the last 5 live/superseded deployments
   per app are kept (the rollback targets), older ones removed. A failed or cancelled deployment's own

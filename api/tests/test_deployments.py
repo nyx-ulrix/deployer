@@ -590,6 +590,8 @@ def test_real_docker_cli_argv_hardening_and_secrets_stay_out_of_argv(monkeypatch
     # A-094: FakeDockerCli overrides every method, so the real argv was never asserted.
     import secrets
 
+    monkeypatch.setattr(get_settings(), "app_pids_limit", 700)
+    monkeypatch.setattr(get_settings(), "app_cpu_limit", "2.5")
     cli = app_runner.DockerCli()
     calls = []
     monkeypatch.setattr(cli, "_run", lambda args, **kw: calls.append((args, kw)) or "")
@@ -600,8 +602,8 @@ def test_real_docker_cli_argv_hardening_and_secrets_stay_out_of_argv(monkeypatch
     for flag in (
         "--security-opt no-new-privileges:true",
         "--cap-drop ALL",
-        "--pids-limit 256",
-        "--cpus 1",
+        "--pids-limit 700",
+        "--cpus 2.5",
         f"--memory {get_settings().app_mem_limit}",
         f"--network {get_settings().app_network}",
     ):

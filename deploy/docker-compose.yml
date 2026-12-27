@@ -285,6 +285,8 @@ services:
       # App containers: memory limit per container and the compose network Caddy reaches them on
       # (`apps`: only caddy and the worker join it, so apps can't reach the API directly - A-019).
       APP_MEM_LIMIT: ${APP_MEM_LIMIT:-512m}
+      APP_CPU_LIMIT: ${APP_CPU_LIMIT:-1}
+      APP_PIDS_LIMIT: ${APP_PIDS_LIMIT:-512}
       APP_NETWORK: deployer_apps
       # Joined only by apps an admin gave database access (docs/DEPLOYMENTS.md "Database access"):
       # just mariadb and mongodb are on it, never the API or Redis (A-019).
