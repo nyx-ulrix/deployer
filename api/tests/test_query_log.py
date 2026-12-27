@@ -189,7 +189,7 @@ def test_prune(db, console, make_project, make_user, monkeypatch):
     assert query_log.prune(db, now) == 0
 
 
-def test_worker_prunes_once_a_day(monkeypatch):
+def test_worker_prunes_once_a_day(monkeypatch, docker):
     from app import worker
 
     calls = []

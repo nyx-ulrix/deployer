@@ -24,6 +24,8 @@ Fixtures:
                            returns the JSON AuthResponse (the refresh cookie lands in `client.cookies`).
 - `make_project(owner, name="Test Project", *, members=None)` – inserts a committed `Project` with
                            `owner` as owner member; `members` is `{User: role}`.
+- Docker: the docker CLI points at a socket that does not exist, except in tests/integration with
+                           DEPLOYER_TEST_DOCKER=1.
 - DNS: data source host resolution (`app.routers.data_sources._resolve`) returns no addresses.
 - `set_setting(key, value)` – stores an instance setting (see services.instance_settings.KNOWN_KEYS).
 - `fake_provisioning`    – replaces `app.services.provisioning` with a fake whose
@@ -65,6 +67,12 @@ os.environ["MANAGED_MONGODB_ENABLED"] = "false"
 os.environ["ALLOW_SIGNUP"] = "false"
 for _key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"):
     os.environ[_key] = ""
+# The docker CLI must never reach this computer's containers: the worker's orphan cleanup, run on the empty test
+# database, once removed every live app of the server the suite ran on. `_no_docker` lifts this for integration tests.
+NO_DOCKER = "unix:///nonexistent/deployer-tests.sock"
+# A context would win over the host, so both go.
+_docker_env = {k: os.environ.pop(k, None) for k in ("DOCKER_HOST", "DOCKER_CONTEXT")}
+os.environ["DOCKER_HOST"] = NO_DOCKER
 
 import fakeredis  # noqa: E402
 from argon2 import PasswordHasher  # noqa: E402
@@ -139,6 +147,21 @@ def _clean_state(_schema, fake_redis):
     fake_redis.flushall()
     redis_client.set_redis(fake_redis)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_docker(request, monkeypatch):
+    """Real Docker only for tests/integration with DEPLOYER_TEST_DOCKER=1; no docker client outlives its test."""
+    from app.services import app_runner
+
+    integration = Path(__file__).parent / "integration"
+    if integration in request.path.parents and os.environ.get("DEPLOYER_TEST_DOCKER") == "1":
+        monkeypatch.delenv("DOCKER_HOST")
+        for key, value in _docker_env.items():
+            if value is not None:
+                monkeypatch.setenv(key, value)
+    yield
+    app_runner.set_docker(None)
 
 
 @pytest.fixture(autouse=True)

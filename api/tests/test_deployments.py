@@ -768,3 +768,9 @@ def test_failed_promotion_routes_back_to_live_and_push_claimed_once(db, docker, 
 
     sha = "a" * 40
     assert deployments._claim_push(app.id, sha) and not deployments._claim_push(app.id, sha)
+
+
+def test_the_suite_cannot_reach_this_computers_docker():
+    """The orphan cleanup on an empty test database would remove every live app of the server it runs on."""
+    assert os.environ["DOCKER_HOST"] == "unix:///nonexistent/deployer-tests.sock"
+    assert "DOCKER_CONTEXT" not in os.environ
